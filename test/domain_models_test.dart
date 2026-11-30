@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/domain/models/dscp_preset.dart';
-import 'package:igmp_tester/domain/models/flooded_stream_entry.dart';
-import 'package:igmp_tester/domain/models/igmp_query_event.dart';
-import 'package:igmp_tester/domain/models/multicast_config.dart';
-import 'package:igmp_tester/domain/models/multicast_stats.dart';
-import 'package:igmp_tester/domain/models/network_interface_info.dart';
+import 'package:multicast_scout/domain/models/dscp_preset.dart';
+import 'package:multicast_scout/domain/models/flooded_stream_entry.dart';
+import 'package:multicast_scout/domain/models/igmp_query_event.dart';
+import 'package:multicast_scout/domain/models/multicast_config.dart';
+import 'package:multicast_scout/domain/models/multicast_stats.dart';
+import 'package:multicast_scout/domain/models/network_interface_info.dart';
 
 void main() {
   group('NetworkInterfaceInfo Tests', () {

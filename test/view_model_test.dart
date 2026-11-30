@@ -1,18 +1,21 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_querier_watchdog.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_query_sniffer.dart';
-import 'package:igmp_tester/data/services/multicast/multicast_receiver_service.dart';
-import 'package:igmp_tester/data/services/network/network_interface_service.dart';
-import 'package:igmp_tester/domain/models/dscp_preset.dart';
-import 'package:igmp_tester/domain/models/flooded_stream_entry.dart';
-import 'package:igmp_tester/domain/models/igmp_query_event.dart';
-import 'package:igmp_tester/domain/models/launch_adapter_config.dart';
-import 'package:igmp_tester/domain/models/multicast_config.dart';
-import 'package:igmp_tester/domain/models/multicast_packet.dart';
-import 'package:igmp_tester/domain/models/multicast_stats.dart';
-import 'package:igmp_tester/domain/models/network_interface_info.dart';
-import 'package:igmp_tester/ui/features/dashboard/view_models/igmp_tester_view_model.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_querier_watchdog.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_query_sniffer.dart';
+import 'package:multicast_scout/data/services/multicast/multicast_receiver_service.dart';
+import 'package:multicast_scout/data/services/network/network_interface_service.dart';
+import 'package:multicast_scout/data/services/syslog/syslog_alert_service.dart';
+import 'package:multicast_scout/domain/models/syslog_alert_config.dart';
+import 'package:multicast_scout/domain/models/dscp_preset.dart';
+import 'package:multicast_scout/domain/models/flooded_stream_entry.dart';
+import 'package:multicast_scout/domain/models/igmp_query_event.dart';
+import 'package:multicast_scout/domain/models/launch_adapter_config.dart';
+import 'package:multicast_scout/domain/models/multicast_config.dart';
+import 'package:multicast_scout/domain/models/multicast_packet.dart';
+import 'package:multicast_scout/domain/models/multicast_stats.dart';
+import 'package:multicast_scout/domain/models/network_interface_info.dart';
+import 'package:multicast_scout/ui/features/dashboard/view_models/igmp_tester_view_model.dart';
 import 'package:network_suite_shared/network_suite_shared.dart';
 
 class FakeNetworkInterfaceService extends NetworkInterfaceService {
@@ -227,7 +230,7 @@ void main() {
     test('generateGapsCsvContent produces valid CSV headers and summary', () {
       final csv = vm.generateGapsCsvContent();
       expect(csv, contains('Gap_ID,Stream_Name,Group_Address,UDP_Port'));
-      expect(csv, contains('# IGMP Multicast Tester Report'));
+      expect(csv, contains('# Multicast Scout Report'));
       expect(csv, contains('# Packets Lost'));
     });
 
@@ -761,6 +764,105 @@ void main() {
             q.igmpQuerierVersion == 'IGMPv2'),
         isTrue,
       );
+    });
+
+    test('Issue #8: applySacnUniverses1To20Preset switches to passiveRawUdp with 20 sACN streams', () {
+      expect(vm.receiverConfig.trafficMode, equals(ReceiverTrafficMode.testStream));
+
+      vm.applySacnUniverses1To20Preset();
+
+      expect(vm.receiverConfig.trafficMode, equals(ReceiverTrafficMode.passiveRawUdp));
+      expect(vm.receiverConfig.passiveListenPort, equals(5568));
+      expect(vm.receiverConfig.streams.length, equals(20));
+      expect(vm.receiverConfig.streams.first.groupAddress, equals('239.255.0.1'));
+      expect(vm.receiverConfig.streams.first.port, equals(5568));
+      expect(vm.receiverConfig.streams.last.groupAddress, equals('239.255.0.20'));
+      expect(vm.receiverConfig.streams.last.name, equals('sACN Univ 20'));
+    });
+
+    test('Issue #9: ViewModel dispatches RFC 5424 alerts on querier IP change and Rx packet loss gap, suppressed in demo mode', () async {
+      final sentFrames = <String>[];
+      final localSniffer = FakeQuerySnifferService();
+      final localRx = MulticastReceiverService();
+      final syslogService = SyslogAlertService(
+        customSender: (_, _, bytes) async {
+          sentFrames.add(utf8.decode(bytes));
+          return bytes.length;
+        },
+      );
+      final localVm = IgmpTesterViewModel(
+        interfaceService: fakeIfaces,
+        snifferService: localSniffer,
+        receiverService: localRx,
+        syslogAlertService: syslogService,
+      );
+      addTearDown(localVm.dispose);
+      await Future.delayed(const Duration(milliseconds: 50));
+
+      localVm.updateSyslogConfig(
+        const SyslogAlertConfig(
+          enabled: true,
+          targetHost: '192.168.1.50',
+          targetPort: 514,
+          sourceHostname: 'scout-unit',
+        ),
+      );
+
+      // 1) Querier IP transition emits Notice (<133>)
+      localSniffer.parseLineForTesting(
+        '1712345678.000\t192.168.10.1\t224.0.0.1\t0x11\t0x64\t0.0.0.0\t3\t2\t125',
+      );
+      localSniffer.parseLineForTesting(
+        '1712345680.000\t192.168.10.2\t224.0.0.1\t0x11\t0x64\t0.0.0.0\t2',
+      );
+      await Future.delayed(const Duration(milliseconds: 30));
+      expect(
+        sentFrames.any(
+          (f) => f.startsWith('<133>1 ') && f.contains('IGMP_QUERIER_CHANGED') && f.contains('192.168.10.2'),
+        ),
+        isTrue,
+      );
+
+      // 2) Packet loss gap emits Error (<131>)
+      localRx.addStreamForTesting(
+        const MulticastReceiverStreamConfig(
+          id: 'rx_gap_alert',
+          name: 'AlertRx',
+          groupAddress: '239.255.0.10',
+          port: 5004,
+        ),
+      );
+      final p1 = MulticastPacket(
+        sessionId: 'alertsess',
+        sequenceNumber: 1,
+        sendTimestampUs: DateTime.now().microsecondsSinceEpoch,
+        payloadSize: 64,
+        destinationGroup: '239.255.0.10',
+        destinationPort: 5004,
+      );
+      final p5 = MulticastPacket(
+        sessionId: 'alertsess',
+        sequenceNumber: 5,
+        sendTimestampUs: DateTime.now().microsecondsSinceEpoch + 40000,
+        payloadSize: 64,
+        destinationGroup: '239.255.0.10',
+        destinationPort: 5004,
+      );
+      localRx.processDatagramForTesting(Datagram(p1.encode(), InternetAddress('10.0.0.5'), 5004), 5004);
+      localRx.processDatagramForTesting(Datagram(p5.encode(), InternetAddress('10.0.0.5'), 5004), 5004);
+      await Future.delayed(const Duration(milliseconds: 30));
+      expect(
+        sentFrames.any(
+          (f) => f.startsWith('<131>1 ') && f.contains('MULTICAST_GAP') && f.contains('AlertRx'),
+        ),
+        isTrue,
+      );
+
+      // 3) Demo mode suppresses alerts
+      final countBeforeDemo = sentFrames.length;
+      localVm.startDemoWalkthrough();
+      await Future.delayed(const Duration(milliseconds: 30));
+      expect(sentFrames.length, equals(countBeforeDemo));
     });
   });
 }

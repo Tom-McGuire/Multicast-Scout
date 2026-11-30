@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_querier_watchdog.dart';
-import 'package:igmp_tester/domain/models/igmp_query_event.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_querier_watchdog.dart';
+import 'package:multicast_scout/domain/models/igmp_query_event.dart';
 
 void main() {
   group('IgmpQuerierWatchdog Tests', () {

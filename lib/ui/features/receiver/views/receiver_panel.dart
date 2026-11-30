@@ -74,6 +74,8 @@ class ReceiverPanel extends StatelessWidget {
     final stats = vm.receiverStats;
     final lastLeave = vm.lastLeaveLatency;
     final streams = vm.receiverConfig.streams;
+    final trafficMode = vm.receiverConfig.trafficMode;
+    final isPassiveRaw = trafficMode == ReceiverTrafficMode.passiveRawUdp;
     final passiveOnly = vm.receiverConfig.passiveListenOnly;
     final passivePort = vm.receiverConfig.passiveListenPort;
     final isPassivePortActive = vm.activePassivePorts.contains(passivePort);
@@ -123,6 +125,67 @@ class ReceiverPanel extends StatelessWidget {
                 spacing: 12,
                 runSpacing: 8,
                 children: [
+                  // Traffic Mode Selector (Test Stream vs Passive Raw UDP Listener)
+                  Tooltip(
+                    message:
+                        'Test Stream decodes IGMPTEST sequence/jitter headers. Passive Listener counts raw UDP multicast packets (sACN, AES67, Dante) without sequence/gap errors.',
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: isPassiveRaw
+                            ? AppTheme.info.withValues(alpha: isDark ? 0.18 : 0.08)
+                            : AppTheme.surfaceHigh,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: isPassiveRaw ? AppTheme.info : AppTheme.borderStrong,
+                        ),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<ReceiverTrafficMode>(
+                          value: trafficMode,
+                          isDense: true,
+                          dropdownColor: AppTheme.surfaceElevated,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isPassiveRaw ? infoText : AppTheme.textPrimary,
+                          ),
+                          items: ReceiverTrafficMode.values.map((mode) {
+                            return DropdownMenuItem<ReceiverTrafficMode>(
+                              value: mode,
+                              child: Text(mode.label),
+                            );
+                          }).toList(),
+                          onChanged: (isRunning || isMeasuringLeave)
+                              ? null
+                              : (mode) {
+                                  if (mode != null) vm.setReceiverTrafficMode(mode);
+                                },
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Quick Preset: sACN Universes 1-20 (UDP 5568)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: infoText,
+                      side: BorderSide(color: AppTheme.borderStrong),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      minimumSize: const Size(0, 36),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                    ),
+                    icon: const Icon(Icons.lightbulb_outline, size: 15),
+                    label: const Text(
+                      'sACN Univ 1–20',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    onPressed: (isRunning || isMeasuringLeave)
+                        ? null
+                        : () => vm.applySacnUniverses1To20Preset(),
+                  ),
+
                   // No-Join Mode switch
                   Tooltip(
                     message:
@@ -292,28 +355,36 @@ class ReceiverPanel extends StatelessWidget {
               const SizedBox(width: 12),
               MetricCard(
                 title: 'Packets Received',
-                value: '${stats.packetsReceived} / ${stats.expectedPackets}',
-                unit: 'pkts',
+                value: isPassiveRaw
+                    ? '${stats.packetsReceived}'
+                    : '${stats.packetsReceived} / ${stats.expectedPackets}',
+                unit: isPassiveRaw ? 'raw pkts' : 'pkts',
                 icon: Icons.check_circle_outline,
                 color: AppTheme.success,
               ),
               const SizedBox(width: 12),
               MetricCard(
                 title: 'Aggregate Loss Rate',
-                value: '${stats.lossRatePercent.toStringAsFixed(2)}%',
-                unit: '${stats.packetsLost} dropped',
+                value: isPassiveRaw
+                    ? 'N/A'
+                    : '${stats.lossRatePercent.toStringAsFixed(2)}%',
+                unit: isPassiveRaw ? 'passive mode' : '${stats.packetsLost} dropped',
                 icon: Icons.warning_amber_rounded,
-                color: stats.lossRatePercent > 0
-                    ? (stats.lossRatePercent > 5.0 ? AppTheme.error : AppTheme.warning)
-                    : AppTheme.success,
+                color: isPassiveRaw
+                    ? AppTheme.textMuted
+                    : (stats.lossRatePercent > 0
+                        ? (stats.lossRatePercent > 5.0 ? AppTheme.error : AppTheme.warning)
+                        : AppTheme.success),
               ),
               const SizedBox(width: 12),
               MetricCard(
                 title: 'Total Gaps Detected',
-                value: stats.totalGaps.toString(),
-                unit: 'drop events',
+                value: isPassiveRaw ? 'N/A' : stats.totalGaps.toString(),
+                unit: isPassiveRaw ? 'raw UDP mode' : 'drop events',
                 icon: Icons.broken_image_outlined,
-                color: stats.totalGaps > 0 ? AppTheme.warning : AppTheme.success,
+                color: isPassiveRaw
+                    ? AppTheme.textMuted
+                    : (stats.totalGaps > 0 ? AppTheme.warning : AppTheme.success),
               ),
             ],
           ),
@@ -340,10 +411,10 @@ class ReceiverPanel extends StatelessWidget {
               const SizedBox(width: 12),
               MetricCard(
                 title: 'Average Jitter',
-                value: stats.jitterMs.toStringAsFixed(3),
-                unit: 'ms',
+                value: isPassiveRaw ? 'N/A' : stats.jitterMs.toStringAsFixed(3),
+                unit: isPassiveRaw ? 'passive mode' : 'ms',
                 icon: Icons.waves,
-                color: jitterColor,
+                color: isPassiveRaw ? AppTheme.textMuted : jitterColor,
               ),
               const SizedBox(width: 12),
               MetricCard(
@@ -479,7 +550,7 @@ class ReceiverPanel extends StatelessWidget {
                       Expanded(flex: 2, child: Text('Loss %', style: AppTheme.tableHeaderStyle)),
                       Expanded(flex: 2, child: Text('Gaps', style: AppTheme.tableHeaderStyle)),
                       Expanded(flex: 2, child: Text('Bitrate', style: AppTheme.tableHeaderStyle)),
-                      Expanded(flex: 2, child: Text('Jitter', style: AppTheme.tableHeaderStyle)),
+                      Expanded(flex: 2, child: Text(isPassiveRaw ? 'Rate' : 'Jitter', style: AppTheme.tableHeaderStyle)),
                       SizedBox(width: 132, child: Text('Actions', style: AppTheme.tableHeaderStyle)),
                     ],
                   ),
@@ -560,6 +631,16 @@ class ReceiverPanel extends StatelessWidget {
                                       style: TextStyle(
                                         fontSize: 10,
                                         color: ssmAccent,
+                                        fontFamily: 'monospace',
+                                      ),
+                                    ),
+                                  if (rStats?.lastSourceIp != null)
+                                    Text(
+                                      'Src: ${rStats!.lastSourceIp}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: infoText,
                                         fontFamily: 'monospace',
                                       ),
                                     ),
@@ -695,11 +776,15 @@ class ReceiverPanel extends StatelessWidget {
                             Expanded(
                               flex: 2,
                               child: Text(
-                                rStats != null ? '${lossPct.toStringAsFixed(1)}%' : '0.0%',
+                                isPassiveRaw
+                                    ? 'N/A'
+                                    : (rStats != null ? '${lossPct.toStringAsFixed(1)}%' : '0.0%'),
                                 style: TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: isStreamActive ? lossColor : AppTheme.textSecondary,
+                                  fontWeight: isPassiveRaw ? FontWeight.normal : FontWeight.bold,
+                                  color: isPassiveRaw
+                                      ? AppTheme.textMuted
+                                      : (isStreamActive ? lossColor : AppTheme.textSecondary),
                                 ),
                               ),
                             ),
@@ -708,12 +793,14 @@ class ReceiverPanel extends StatelessWidget {
                             Expanded(
                               flex: 2,
                               child: Text(
-                                rStats != null ? '${rStats.totalGaps}' : '0',
+                                isPassiveRaw ? 'N/A' : (rStats != null ? '${rStats.totalGaps}' : '0'),
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: (rStats?.totalGaps ?? 0) > 0
-                                      ? warnText
-                                      : AppTheme.textSecondary,
+                                  color: isPassiveRaw
+                                      ? AppTheme.textMuted
+                                      : ((rStats?.totalGaps ?? 0) > 0
+                                          ? warnText
+                                          : AppTheme.textSecondary),
                                 ),
                               ),
                             ),
@@ -737,7 +824,13 @@ class ReceiverPanel extends StatelessWidget {
                             Expanded(
                               flex: 2,
                               child: Text(
-                                rStats != null ? '${rStats.jitterMs.toStringAsFixed(2)} ms' : '—',
+                                isPassiveRaw
+                                    ? (rStats != null
+                                        ? '${rStats.currentPps.toStringAsFixed(0)} pps'
+                                        : '—')
+                                    : (rStats != null
+                                        ? '${rStats.jitterMs.toStringAsFixed(2)} ms'
+                                        : '—'),
                                 style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                               ),
                             ),

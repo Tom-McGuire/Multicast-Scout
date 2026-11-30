@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/domain/models/dscp_preset.dart';
-import 'package:igmp_tester/domain/models/multicast_packet.dart';
+import 'package:multicast_scout/domain/models/dscp_preset.dart';
+import 'package:multicast_scout/domain/models/multicast_packet.dart';
 
 void main() {
   group('MulticastPacket Codec Tests', () {

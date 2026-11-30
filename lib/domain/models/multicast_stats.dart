@@ -202,6 +202,7 @@ class ReceiverStats {
   final DscpPreset? senderDscpPreset;
   final DscpTransitStatus dscpTransitStatus;
   final bool dscpVerifiedByOsTos;
+  final String? lastSourceIp;
 
   const ReceiverStats({
     this.streamId = '',
@@ -241,6 +242,7 @@ class ReceiverStats {
     this.senderDscpPreset,
     this.dscpTransitStatus = DscpTransitStatus.unverified,
     this.dscpVerifiedByOsTos = false,
+    this.lastSourceIp,
   });
 
   ReceiverStats copyWith({
@@ -282,6 +284,7 @@ class ReceiverStats {
     DscpPreset? senderDscpPreset,
     DscpTransitStatus? dscpTransitStatus,
     bool? dscpVerifiedByOsTos,
+    String? lastSourceIp,
   }) {
     return ReceiverStats(
       streamId: streamId ?? this.streamId,
@@ -323,6 +326,7 @@ class ReceiverStats {
       senderDscpPreset: senderDscpPreset ?? this.senderDscpPreset,
       dscpTransitStatus: dscpTransitStatus ?? this.dscpTransitStatus,
       dscpVerifiedByOsTos: dscpVerifiedByOsTos ?? this.dscpVerifiedByOsTos,
+      lastSourceIp: lastSourceIp ?? this.lastSourceIp,
     );
   }
 }

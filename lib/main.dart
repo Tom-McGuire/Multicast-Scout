@@ -83,7 +83,7 @@ class _IgmpTesterAppState extends State<IgmpTesterApp> {
   @override
   Widget build(BuildContext context) {
     final app = MaterialApp(
-      title: 'IGMP & Multicast Tester',
+      title: 'Multicast Scout',
       debugShowCheckedModeBanner: false,
       themeMode: AppTheme.isDark ? ThemeMode.dark : ThemeMode.light,
       theme: AppTheme.lightTheme(),

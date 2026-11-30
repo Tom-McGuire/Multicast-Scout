@@ -1,10 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/domain/models/dscp_preset.dart';
-import 'package:igmp_tester/domain/models/multicast_config.dart';
-import 'package:igmp_tester/domain/models/multicast_packet.dart';
-import 'package:igmp_tester/domain/models/multicast_stats.dart';
-import 'package:igmp_tester/data/services/multicast/multicast_receiver_service.dart';
+import 'package:multicast_scout/domain/models/dscp_preset.dart';
+import 'package:multicast_scout/domain/models/multicast_config.dart';
+import 'package:multicast_scout/domain/models/multicast_packet.dart';
+import 'package:multicast_scout/domain/models/multicast_stats.dart';
+import 'package:multicast_scout/data/services/multicast/multicast_receiver_service.dart';
 
 void main() {
   group('MulticastReceiverService Demux & Reliability Tests', () {
@@ -1009,6 +1010,98 @@ void main() {
       clampedService.recalculateStatsForTesting();
       expect(clampedService.unsubscribedStreams.length, equals(1));
       expect(clampedService.unsubscribedStreams.first.groupAddress, equals('239.255.30.2'));
+    });
+
+    test('Issue #8 Passive Raw UDP mode counts third-party & sACN datagrams without false gaps and records source IP', () {
+      final t0 = DateTime(2026, 4, 1, 10, 0, 0);
+      DateTime fakeNow = t0;
+      final service = MulticastReceiverService(clock: () => fakeNow);
+      addTearDown(service.dispose);
+
+      Uint8List buildSacnPacket(int universe) {
+        final data = Uint8List(126);
+        data[4] = 0x41; // 'A'
+        data[5] = 0x53; // 'S'
+        data[6] = 0x43; // 'C'
+        data[7] = 0x2D; // '-'
+        data[8] = 0x45; // 'E'
+        data[9] = 0x31; // '1'
+        data[10] = 0x2E; // '.'
+        data[11] = 0x31; // '1'
+        data[12] = 0x37; // '7'
+        ByteData.sublistView(data).setUint16(113, universe, Endian.big);
+        return data;
+      }
+
+      service.addStreamForTesting(
+        const MulticastReceiverStreamConfig(
+          id: 'sacn_u1',
+          name: 'sACN Univ 1',
+          groupAddress: '239.255.0.1',
+          port: 5568,
+        ),
+        trafficMode: ReceiverTrafficMode.passiveRawUdp,
+      );
+      service.addStreamForTesting(
+        const MulticastReceiverStreamConfig(
+          id: 'sacn_u2',
+          name: 'sACN Univ 2',
+          groupAddress: '239.255.0.2',
+          port: 5568,
+        ),
+        trafficMode: ReceiverTrafficMode.passiveRawUdp,
+      );
+
+      // Deliver sACN Univ 1 and Univ 2 + raw non-sACN UDP on port 5568
+      service.processDatagramForTesting(
+        Datagram(buildSacnPacket(1), InternetAddress('10.20.30.41'), 5568),
+        5568,
+        timestamp: t0,
+      );
+      service.processDatagramForTesting(
+        Datagram(buildSacnPacket(2), InternetAddress('10.20.30.42'), 5568),
+        5568,
+        timestamp: t0.add(const Duration(milliseconds: 25)),
+      );
+      service.processDatagramForTesting(
+        Datagram(Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]),
+            InternetAddress('10.20.30.99'), 5568),
+        5568,
+        timestamp: t0.add(const Duration(milliseconds: 50)),
+      );
+
+      fakeNow = t0.add(const Duration(seconds: 1));
+      service.recalculateStatsForTesting();
+
+      final u1 = service.currentStreamStats['sacn_u1']!;
+      final u2 = service.currentStreamStats['sacn_u2']!;
+      expect(u1.packetsReceived, equals(2)); // 1 sACN U1 + 1 fallback raw UDP
+      expect(u1.packetsLost, equals(0));
+      expect(u1.totalGaps, equals(0));
+      expect(u1.lastSourceIp, equals('10.20.30.99'));
+      expect(u2.packetsReceived, equals(1)); // sACN U2 attributed directly to U2
+      expect(u2.lastSourceIp, equals('10.20.30.42'));
+      expect(u2.packetsLost, equals(0));
+
+      // Verify testStream mode still drops non-IGMPTEST raw payloads cleanly
+      final strictService = MulticastReceiverService(clock: () => fakeNow);
+      addTearDown(strictService.dispose);
+      strictService.addStreamForTesting(
+        const MulticastReceiverStreamConfig(
+          id: 'strict_u1',
+          name: 'Strict U1',
+          groupAddress: '239.255.0.1',
+          port: 5568,
+        ),
+        trafficMode: ReceiverTrafficMode.testStream,
+      );
+      strictService.processDatagramForTesting(
+        Datagram(buildSacnPacket(1), InternetAddress('10.20.30.41'), 5568),
+        5568,
+        timestamp: t0,
+      );
+      strictService.recalculateStatsForTesting();
+      expect(strictService.currentStreamStats['strict_u1']!.packetsReceived, equals(0));
     });
   });
 }

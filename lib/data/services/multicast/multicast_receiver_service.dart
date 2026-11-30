@@ -43,6 +43,7 @@ class _ReceiverStreamContext {
   int? lastReceivedDscp;
   int? lastReceivedTosByte;
   int? lastPacketHintDscp;
+  String? lastSourceIp;
   DscpPreset? senderDscpPreset;
   DscpTransitStatus dscpTransitStatus = DscpTransitStatus.unverified;
   bool dscpVerifiedByOsTos = false;
@@ -174,6 +175,19 @@ class MulticastReceiverService {
   LeaveLatencyResult? _lastLeaveLatency;
   Timer? _statsTimer;
   NetworkInterface? _rawInterface;
+  ReceiverTrafficMode _trafficMode = ReceiverTrafficMode.testStream;
+
+  static const List<int> _sacnMagicBytes = [
+    0x41, // 'A'
+    0x53, // 'S'
+    0x43, // 'C'
+    0x2D, // '-'
+    0x45, // 'E'
+    0x31, // '1'
+    0x2E, // '.'
+    0x31, // '1'
+    0x37, // '7'
+  ];
 
   static const int maxMembershipsPerSocket = 16;
   static const int maxRetainedGaps = 5000;
@@ -218,6 +232,11 @@ class MulticastReceiverService {
 
   bool isStreamRunning(String streamId) => _streams.containsKey(streamId);
   bool isStreamJoined(String streamId) => _streams[streamId]?.isJoined ?? false;
+  ReceiverTrafficMode get trafficMode => _trafficMode;
+
+  void setTrafficMode(ReceiverTrafficMode mode) {
+    _trafficMode = mode;
+  }
 
   Future<_PooledSocket> _ensurePooledSocket({
     required int port,
@@ -359,7 +378,11 @@ class MulticastReceiverService {
     NetworkInterface? rawInterface,
     bool enableLoopback = true,
     bool passiveListenOnly = false,
+    ReceiverTrafficMode? trafficMode,
   }) async {
+    if (trafficMode != null) {
+      _trafficMode = trafficMode;
+    }
     if (_drainingStreams.containsKey(streamConfig.id)) {
       abortLeaveMeasurement(streamConfig.id);
     }
@@ -486,6 +509,7 @@ class MulticastReceiverService {
     NetworkInterface? rawInterface,
   }) async {
     _rawInterface = rawInterface;
+    _trafficMode = config.trafficMode;
 
     final enabledStreams = config.streams.where((s) => s.enabled).toList();
 
@@ -495,6 +519,7 @@ class MulticastReceiverService {
         rawInterface: rawInterface,
         enableLoopback: config.enableLoopback,
         passiveListenOnly: config.passiveListenOnly,
+        trafficMode: config.trafficMode,
       );
     }
 
@@ -578,6 +603,93 @@ class MulticastReceiverService {
     return true;
   }
 
+  static String? _extractSacnGroupAddress(Uint8List payload) {
+    if (payload.length < 115) return null;
+    for (int i = 0; i < _sacnMagicBytes.length; i++) {
+      if (payload[4 + i] != _sacnMagicBytes[i]) return null;
+    }
+    final universe = ByteData.sublistView(payload).getUint16(113, Endian.big);
+    if (universe < 1 || universe > 63999) return null;
+    final high = (universe >> 8) & 0xFF;
+    final low = universe & 0xFF;
+    return '239.255.$high.$low';
+  }
+
+  static bool _matchesRawPassiveConfig(
+    MulticastReceiverStreamConfig config,
+    int port,
+    String sourceIp, {
+    String? sacnGroup,
+  }) {
+    if (config.port != port) return false;
+    if (sacnGroup != null && config.groupAddress != sacnGroup) {
+      return false;
+    }
+    if (config.isSsm && config.hasSourceFilter) {
+      return sourceIp == config.normalizedSourceIp;
+    }
+    return true;
+  }
+
+  void _recordUnsubscribedRawPacket({
+    required String groupAddress,
+    required int port,
+    required String sourceIp,
+    required String sessionId,
+    required int byteLength,
+    required DateTime now,
+  }) {
+    final key = '$groupAddress:$port';
+    final existing = _unsubscribedContexts[key];
+
+    if (existing == null) {
+      while (_unsubscribedContexts.length >= _maxUnsubscribedStreams) {
+        String? oldestKey;
+        DateTime? oldestLastSeen;
+        for (final entry in _unsubscribedContexts.entries) {
+          if (oldestLastSeen == null ||
+              entry.value.lastSeen.isBefore(oldestLastSeen)) {
+            oldestLastSeen = entry.value.lastSeen;
+            oldestKey = entry.key;
+          }
+        }
+        if (oldestKey == null) break;
+        _unsubscribedContexts.remove(oldestKey);
+      }
+      final initialInfo = UnsubscribedStreamInfo(
+        groupAddress: groupAddress,
+        port: port,
+        sourceIp: sourceIp,
+        sessionId: sessionId,
+        packetsReceived: 1,
+        bytesReceived: byteLength,
+        firstSeen: now,
+        lastSeen: now,
+      );
+      final newCtx = _UnsubscribedStreamContext(
+        groupAddress: groupAddress,
+        port: port,
+        sourceIp: sourceIp,
+        sessionId: sessionId,
+        firstSeen: now,
+        lastSeen: now,
+        lastSnapshotTime: now,
+        info: initialInfo,
+      )
+        ..packetsReceived = 1
+        ..bytesReceived = byteLength
+        ..bytesSinceSnapshot = byteLength;
+      _unsubscribedContexts[key] = newCtx;
+    } else {
+      existing.packetsReceived++;
+      existing.bytesReceived += byteLength;
+      existing.bytesSinceSnapshot += byteLength;
+      existing.sourceIp = sourceIp;
+      existing.sessionId = sessionId;
+      existing.lastSeen = now;
+    }
+  }
+
   void _processDatagram(
     Datagram datagram,
     int port, {
@@ -585,28 +697,56 @@ class MulticastReceiverService {
     DateTime? timestamp,
   }) {
     final packet = MulticastPacket.decode(datagram.data);
-    if (packet == null) return;
+    final isPassiveRaw = _trafficMode == ReceiverTrafficMode.passiveRawUdp;
+    if (packet == null && !isPassiveRaw) return;
 
     final now = timestamp ?? _now();
     final sourceIp = datagram.address.address;
+    final sacnGroup =
+        packet == null ? _extractSacnGroupAddress(datagram.data) : null;
 
     // Match stream context deterministically by destination group, port, and SSM source
     _ReceiverStreamContext? ctx;
-    final mappedStreamId = _sessionToStreamId[packet.sessionId];
-    if (mappedStreamId != null) {
-      final mappedCtx = _streams[mappedStreamId];
-      if (mappedCtx != null &&
-          _matchesStreamConfig(mappedCtx.config, packet, sourceIp)) {
-        ctx = mappedCtx;
+    if (packet != null) {
+      final mappedStreamId = _sessionToStreamId[packet.sessionId];
+      if (mappedStreamId != null) {
+        final mappedCtx = _streams[mappedStreamId];
+        if (mappedCtx != null &&
+            _matchesStreamConfig(mappedCtx.config, packet, sourceIp)) {
+          ctx = mappedCtx;
+        }
       }
-    }
 
-    if (ctx == null) {
-      for (final candidate in _streams.values) {
-        if (_matchesStreamConfig(candidate.config, packet, sourceIp)) {
-          ctx = candidate;
-          _sessionToStreamId[packet.sessionId] = candidate.config.id;
-          break;
+      if (ctx == null) {
+        for (final candidate in _streams.values) {
+          if (_matchesStreamConfig(candidate.config, packet, sourceIp)) {
+            ctx = candidate;
+            _sessionToStreamId[packet.sessionId] = candidate.config.id;
+            break;
+          }
+        }
+      }
+    } else {
+      // Passive raw UDP mode: match sACN group if identified, else first matching port + SSM filter.
+      if (sacnGroup != null) {
+        for (final candidate in _streams.values) {
+          if (_matchesRawPassiveConfig(
+            candidate.config,
+            port,
+            sourceIp,
+            sacnGroup: sacnGroup,
+          )) {
+            ctx = candidate;
+            break;
+          }
+        }
+      }
+      if (ctx == null && sacnGroup == null) {
+        for (final candidate in _streams.values) {
+          if (_matchesRawPassiveConfig(candidate.config, port, sourceIp)) {
+            ctx = candidate;
+            break;
+          }
         }
       }
     }
@@ -617,7 +757,15 @@ class MulticastReceiverService {
       bool matchedDrain = false;
       for (final entry in _drainingStreams.entries.toList()) {
         final drain = entry.value;
-        if (_matchesStreamConfig(drain.config, packet, sourceIp)) {
+        final matchesDrain = packet != null
+            ? _matchesStreamConfig(drain.config, packet, sourceIp)
+            : _matchesRawPassiveConfig(
+                drain.config,
+                port,
+                sourceIp,
+                sacnGroup: sacnGroup,
+              );
+        if (matchesDrain) {
           matchedDrain = true;
           drain.trailingPacketsReceived++;
           drain.trailingBytesReceived += datagram.data.length;
@@ -643,8 +791,12 @@ class MulticastReceiverService {
             candidate.isJoined &&
             candidate.config.isSsm &&
             candidate.config.hasSourceFilter &&
-            candidate.config.groupAddress == packet.destinationGroup &&
-            candidate.config.port == packet.destinationPort &&
+            (packet != null
+                ? (candidate.config.groupAddress == packet.destinationGroup &&
+                    candidate.config.port == packet.destinationPort)
+                : (candidate.config.port == port &&
+                    (sacnGroup == null ||
+                        candidate.config.groupAddress == sacnGroup))) &&
             sourceIp != candidate.config.normalizedSourceIp,
       );
       if (filteredByJoinedSsm) {
@@ -655,14 +807,27 @@ class MulticastReceiverService {
     // If no subscribed stream matches, or if the matched stream was started without an IGMP Join,
     // record this packet as unsubscribed / flooded multicast traffic!
     if (ctx == null || !ctx.isJoined) {
-      _recordUnsubscribedPacket(packet, datagram, now);
+      if (packet != null) {
+        _recordUnsubscribedPacket(packet, datagram, now);
+      } else {
+        _recordUnsubscribedRawPacket(
+          groupAddress: sacnGroup ?? ctx?.config.groupAddress ?? '239.0.0.0',
+          port: port,
+          sourceIp: sourceIp,
+          sessionId: sacnGroup != null ? 'sACN' : 'raw-udp',
+          byteLength: datagram.data.length,
+          now: now,
+        );
+      }
     }
 
-    // If no configured stream matches the packet's destination group and port, do not attribute to subscribed streams
+    // If no configured stream matches, do not attribute to subscribed streams
     if (ctx == null) return;
 
+    ctx.lastSourceIp = sourceIp;
+
     // Decode DSCP QoS hint & verify received OS TOS metadata (if provided)
-    final hintDscp = packet.encodedDscp;
+    final hintDscp = packet?.encodedDscp;
     if (hintDscp != null) {
       ctx.lastPacketHintDscp = hintDscp;
       ctx.senderDscpPreset = DscpPreset.tryFromDscpValue(hintDscp);
@@ -698,6 +863,15 @@ class MulticastReceiverService {
     }
 
     ctx.bytesSinceSnapshot += datagram.data.length;
+
+    // In Passive Listener (Raw UDP) mode, skip sequence/session/gap/RFC-3550 jitter checks
+    // so live external streams (sACN, AES67, etc.) never generate false packet loss or gaps.
+    if (isPassiveRaw || packet == null) {
+      ctx.packetsReceived++;
+      ctx.lastPacketTime = now;
+      return;
+    }
+
     final nowUs = now.microsecondsSinceEpoch;
 
     // Jitter RFC 3550
@@ -1147,6 +1321,7 @@ class MulticastReceiverService {
         senderDscpPreset: ctx.senderDscpPreset,
         dscpTransitStatus: ctx.dscpTransitStatus,
         dscpVerifiedByOsTos: ctx.dscpVerifiedByOsTos,
+        lastSourceIp: ctx.lastSourceIp,
       );
       ctx.stats = sStats;
       updatedStreamStats[entry.key] = sStats;
@@ -1327,7 +1502,11 @@ class MulticastReceiverService {
     bool ssmOsFilterApplied = false,
     String? ssmDiagnosticNote,
     RawDatagramSocket? socket,
+    ReceiverTrafficMode? trafficMode,
   }) {
+    if (trafficMode != null) {
+      _trafficMode = trafficMode;
+    }
     final now = _now();
     final shouldJoin = streamConfig.joinGroup && !passiveListenOnly;
     final pool = _socketPoolByPort.putIfAbsent(streamConfig.port, () => []);

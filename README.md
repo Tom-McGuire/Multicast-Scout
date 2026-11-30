@@ -1,8 +1,10 @@
-# IGMP & Multicast Tester
+# Multicast Scout
 
-A cross-platform Flutter desktop application (**Windows, macOS, and Linux**) designed for testing multicast networks, verifying IGMP (Internet Group Management Protocol) behavior, and performing multi-stream network saturation testing across physical switches and routers.
+A cross-platform Flutter desktop application (**Windows, macOS, and Linux**) designed for testing multicast networks, verifying IGMP (Internet Group Management Protocol) behavior, passively monitoring live multicast streams, and performing multi-stream network saturation testing across physical switches and routers.
 
-Unlike many existing multicast test tools that require complex command lines, Docker containers, or Linux VMs, **IGMP & Multicast Tester** runs as a standalone desktop executable on Windows, macOS, and Linux with zero external runtime dependencies for standard multicast streaming.
+Unlike many existing multicast test tools that require complex command lines, Docker containers, or Linux VMs, **Multicast Scout** runs as a standalone desktop executable on Windows, macOS, and Linux with zero external runtime dependencies for standard multicast streaming.
+
+> 📖 **Documentation**: See [USER_MANUAL.pdf](USER_MANUAL.pdf) for the complete offline, printable user manual.
 
 ---
 
@@ -71,8 +73,8 @@ These tools are free and independent projects and are not yet code-signed with e
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/Tom-McGuire/IGMP-Tester.git
-   cd IGMP-Tester
+   git clone https://github.com/Tom-McGuire/Multicast-Scout.git
+   cd Multicast-Scout
    ```
 
 2. Fetch dependencies:
@@ -95,7 +97,7 @@ These tools are free and independent projects and are not yet code-signed with e
 4. Build standalone Release executable:
    ```bash
    flutter build windows
-   # Output: build/windows/x64/runner/Release/igmp_tester.exe
+   # Output: build/windows/x64/runner/Release/multicast_scout.exe
    ```
 
 ---

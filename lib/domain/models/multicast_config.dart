@@ -332,11 +332,20 @@ class MulticastSenderConfig {
   }
 }
 
+enum ReceiverTrafficMode {
+  testStream('Test Stream (IGMPTEST)'),
+  passiveRawUdp('Passive Listener (Raw UDP)');
+
+  final String label;
+  const ReceiverTrafficMode(this.label);
+}
+
 class MulticastReceiverConfig {
   final NetworkInterfaceInfo? interface;
   final bool enableLoopback;
   final bool passiveListenOnly;
   final int passiveListenPort;
+  final ReceiverTrafficMode trafficMode;
   final List<MulticastReceiverStreamConfig> streams;
 
   const MulticastReceiverConfig({
@@ -344,6 +353,7 @@ class MulticastReceiverConfig {
     this.enableLoopback = true,
     this.passiveListenOnly = false,
     this.passiveListenPort = 5004,
+    this.trafficMode = ReceiverTrafficMode.testStream,
     this.streams = const [
       MulticastReceiverStreamConfig(
         id: 'rx_stream_1',
@@ -360,6 +370,7 @@ class MulticastReceiverConfig {
     bool? enableLoopback,
     bool? passiveListenOnly,
     int? passiveListenPort,
+    ReceiverTrafficMode? trafficMode,
     List<MulticastReceiverStreamConfig>? streams,
   }) {
     return MulticastReceiverConfig(
@@ -367,6 +378,7 @@ class MulticastReceiverConfig {
       enableLoopback: enableLoopback ?? this.enableLoopback,
       passiveListenOnly: passiveListenOnly ?? this.passiveListenOnly,
       passiveListenPort: (passiveListenPort ?? this.passiveListenPort).clamp(1, 65535),
+      trafficMode: trafficMode ?? this.trafficMode,
       streams: streams ?? this.streams,
     );
   }

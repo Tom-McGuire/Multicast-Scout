@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/data/services/multicast/flooding_scanner_service.dart';
-import 'package:igmp_tester/domain/models/flooded_stream_entry.dart';
-import 'package:igmp_tester/domain/models/multicast_packet.dart';
-import 'package:igmp_tester/ui/features/receiver/views/flooded_streams_sheet.dart';
-import 'package:igmp_tester/ui/theme/app_theme.dart';
+import 'package:multicast_scout/data/services/multicast/flooding_scanner_service.dart';
+import 'package:multicast_scout/domain/models/flooded_stream_entry.dart';
+import 'package:multicast_scout/domain/models/multicast_packet.dart';
+import 'package:multicast_scout/ui/features/receiver/views/flooded_streams_sheet.dart';
+import 'package:multicast_scout/ui/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeTSharkProcess implements Process {

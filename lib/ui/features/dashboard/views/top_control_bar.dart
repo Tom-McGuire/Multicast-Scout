@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../data/services/igmp/igmp_querier_watchdog.dart';
 import '../../../../domain/models/igmp_query_event.dart';
 import '../../../../domain/models/network_interface_info.dart';
@@ -7,16 +8,44 @@ import '../../../theme/app_theme.dart';
 import '../../../widgets/csv_export_helper.dart';
 import '../view_models/igmp_tester_view_model.dart';
 import 'dialogs/device_library_dialog.dart';
+import 'dialogs/syslog_settings_dialog.dart';
 
 class TopControlBar extends StatelessWidget {
+  static const String userManualUrl =
+      'https://github.com/Tom-McGuire/Multicast-Scout/blob/main/USER_MANUAL.pdf';
+
   final GlobalKey? interfaceSelectorKey;
   final GlobalKey? masterStartStopKey;
+  final Future<bool> Function(Uri url)? externalUrlLauncher;
 
   const TopControlBar({
     super.key,
     this.interfaceSelectorKey,
     this.masterStartStopKey,
+    this.externalUrlLauncher,
   });
+
+  Future<void> _openUserManual(BuildContext context) async {
+    final uri = Uri.parse(userManualUrl);
+    bool launched = false;
+    try {
+      if (externalUrlLauncher != null) {
+        launched = await externalUrlLauncher!(uri);
+      } else {
+        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Open USER_MANUAL.pdf in your browser: $userManualUrl'),
+          duration: Duration(seconds: 4),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +110,7 @@ class TopControlBar extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'IGMP & Multicast Tester',
+                            'MULTICAST SCOUT',
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.bold,
@@ -90,17 +119,17 @@ class TopControlBar extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            'Multi-Stream & Saturation Engine',
+                            'Multicast & IGMP Suite',
                             style: TextStyle(fontSize: 9.5, color: AppTheme.textSecondary),
                           ),
                         ],
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
 
                       // ==================== ZONE 2: INTERFACE & TARGET ====================
                       Container(
                         key: interfaceSelectorKey,
-                        width: 175,
+                        width: 156,
                         height: 32,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         decoration: BoxDecoration(
@@ -120,7 +149,10 @@ class TopControlBar extends StatelessWidget {
                                   isExpanded: true,
                                   dropdownColor: AppTheme.surfaceElevated,
                                   iconEnabledColor: AppTheme.textSecondary,
-                                  style: TextStyle(fontSize: 11.5, color: AppTheme.textPrimary),
+                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    fontSize: 11.5,
+                                    color: AppTheme.textPrimary,
+                                  ),
                                   items: vm.interfaces.map((iface) {
                                     return DropdownMenuItem<NetworkInterfaceInfo>(
                                       value: iface,
@@ -183,7 +215,7 @@ class TopControlBar extends StatelessWidget {
 
                   const SizedBox(width: 8),
 
-                  // ==================== RIGHT CLUSTER (ZONES 4, 5) ====================
+                    // ==================== RIGHT CLUSTER (ZONES 4, 5) ====================
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -362,6 +394,85 @@ class TopControlBar extends StatelessWidget {
                             ],
                           ),
                         ),
+                      ),
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: vm.syslogConfig.enabled
+                            ? 'RFC 5424 Syslog Alerting (${vm.syslogConfig.targetHost}:${vm.syslogConfig.targetPort})'
+                            : 'RFC 5424 Syslog Alerting Settings',
+                        child: InkWell(
+                          key: const Key('syslog_settings_button'),
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () => SyslogSettingsDialog.show(context),
+                          child: Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(6),
+                              color: vm.syslogConfig.enabled
+                                  ? AppTheme.success.withValues(alpha: 0.14)
+                                  : Colors.transparent,
+                              border: Border.all(
+                                color: vm.syslogConfig.enabled
+                                    ? AppTheme.success
+                                    : AppTheme.borderStrong,
+                              ),
+                            ),
+                            child: Icon(
+                              vm.syslogConfig.enabled
+                                  ? Icons.notifications_active
+                                  : Icons.notifications_none_outlined,
+                              size: 16,
+                              color: vm.syslogConfig.enabled
+                                  ? AppTheme.success
+                                  : AppTheme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      IconButton(
+                        icon: Icon(Icons.help_outline, size: 18, color: AppTheme.textSecondary),
+                        tooltip: 'Open User Manual (PDF)',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _openUserManual(context),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'More Options',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 200, maxWidth: 260),
+                        icon: Icon(Icons.more_vert, size: 17, color: AppTheme.textSecondary),
+                        onSelected: (val) async {
+                          if (val == 'manual') {
+                            await _openUserManual(context);
+                          } else if (val == 'syslog') {
+                            await SyslogSettingsDialog.show(context);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'manual',
+                            child: Row(
+                              children: [
+                                Icon(Icons.menu_book_outlined, size: 16),
+                                SizedBox(width: 8),
+                                Text('User Manual (PDF)', style: TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'syslog',
+                            child: Row(
+                              children: [
+                                Icon(Icons.notifications_active_outlined, size: 16),
+                                SizedBox(width: 8),
+                                Text('Syslog Alerting Settings...', style: TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

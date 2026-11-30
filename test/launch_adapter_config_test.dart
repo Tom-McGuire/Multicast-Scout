@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/domain/models/launch_adapter_config.dart';
-import 'package:igmp_tester/domain/models/network_interface_info.dart';
+import 'package:multicast_scout/domain/models/launch_adapter_config.dart';
+import 'package:multicast_scout/domain/models/network_interface_info.dart';
 
 void main() {
   NetworkInterfaceInfo makeInterface({

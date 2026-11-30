@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/data/services/network/network_interface_service.dart';
-import 'package:igmp_tester/domain/models/network_interface_info.dart';
+import 'package:multicast_scout/data/services/network/network_interface_service.dart';
+import 'package:multicast_scout/domain/models/network_interface_info.dart';
 
 void main() {
   group('NetworkInterfaceService Tests', () {

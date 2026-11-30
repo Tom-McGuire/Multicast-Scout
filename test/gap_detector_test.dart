@@ -1,10 +1,10 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/domain/models/dscp_preset.dart';
-import 'package:igmp_tester/domain/models/multicast_config.dart';
-import 'package:igmp_tester/domain/models/multicast_gap_event.dart';
-import 'package:igmp_tester/domain/models/multicast_stats.dart';
-import 'package:igmp_tester/data/services/export/csv_export_service.dart';
+import 'package:multicast_scout/domain/models/dscp_preset.dart';
+import 'package:multicast_scout/domain/models/multicast_config.dart';
+import 'package:multicast_scout/domain/models/multicast_gap_event.dart';
+import 'package:multicast_scout/domain/models/multicast_stats.dart';
+import 'package:multicast_scout/data/services/export/csv_export_service.dart';
 
 void main() {
   group('Multicast Gap Event & CSV Tests', () {

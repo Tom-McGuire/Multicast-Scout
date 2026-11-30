@@ -3,19 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_querier_watchdog.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_query_sniffer.dart';
-import 'package:igmp_tester/data/services/network/network_interface_service.dart';
-import 'package:igmp_tester/domain/models/dscp_preset.dart';
-import 'package:igmp_tester/domain/models/igmp_query_event.dart';
-import 'package:igmp_tester/domain/models/network_interface_info.dart';
-import 'package:igmp_tester/ui/features/dashboard/view_models/igmp_tester_view_model.dart';
-import 'package:igmp_tester/ui/features/dashboard/views/global_error_banner.dart';
-import 'package:igmp_tester/ui/features/dashboard/views/top_control_bar.dart';
-import 'package:igmp_tester/ui/features/gaps/views/gap_analysis_table.dart';
-import 'package:igmp_tester/ui/features/igmp_monitor/views/igmp_query_log_table.dart';
-import 'package:igmp_tester/ui/features/sender/views/sender_panel.dart';
-import 'package:igmp_tester/ui/theme/app_theme.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_querier_watchdog.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_query_sniffer.dart';
+import 'package:multicast_scout/data/services/network/network_interface_service.dart';
+import 'package:multicast_scout/domain/models/dscp_preset.dart';
+import 'package:multicast_scout/domain/models/igmp_query_event.dart';
+import 'package:multicast_scout/domain/models/network_interface_info.dart';
+import 'package:multicast_scout/ui/features/dashboard/view_models/igmp_tester_view_model.dart';
+import 'package:multicast_scout/ui/features/dashboard/views/global_error_banner.dart';
+import 'package:multicast_scout/ui/features/dashboard/views/top_control_bar.dart';
+import 'package:multicast_scout/ui/features/gaps/views/gap_analysis_table.dart';
+import 'package:multicast_scout/ui/features/igmp_monitor/views/igmp_query_log_table.dart';
+import 'package:multicast_scout/ui/features/sender/views/sender_panel.dart';
+import 'package:multicast_scout/ui/theme/app_theme.dart';
 
 class _FakeIfaceService extends NetworkInterfaceService {
   @override
@@ -268,7 +268,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('IGMP & Multicast Tester'), findsOneWidget);
+      expect(find.text('MULTICAST SCOUT'), findsOneWidget);
       expect(find.text('Load Demo'), findsOneWidget);
       expect(find.text('Exit Demo'), findsNothing);
 
@@ -302,7 +302,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('IGMP & Multicast Tester'), findsOneWidget);
+      expect(find.text('MULTICAST SCOUT'), findsOneWidget);
       expect(find.text('Load Demo'), findsOneWidget);
 
       await tester.tap(find.text('Load Demo'));
@@ -373,6 +373,59 @@ void main() {
       expect(decoded.length, equals(4));
       expect((decoded.first as Map<String, dynamic>)['querierIp'], equals('192.168.10.1'));
       expect(find.text('Copied 4 IGMP log event(s) as JSON'), findsOneWidget);
+    });
+
+    testWidgets('Issues #9 & #11: TopControlBar fits 1280x800, opens Syslog dialog and User Manual link', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final vm = IgmpTesterViewModel(
+        interfaceService: _FakeIfaceService(),
+        snifferService: _FakeSnifferService(),
+      );
+      addTearDown(vm.dispose);
+
+      Uri? launchedUri;
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: vm,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: Scaffold(
+              body: TopControlBar(
+                externalUrlLauncher: (uri) async {
+                  launchedUri = uri;
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byKey(const Key('syslog_settings_button')), findsOneWidget);
+      expect(find.byIcon(Icons.help_outline), findsOneWidget);
+
+      // Tap '?' help icon -> launches GitHub USER_MANUAL.pdf URL
+      final helpFinder = find.byIcon(Icons.help_outline);
+      await tester.ensureVisible(helpFinder);
+      await tester.tap(helpFinder);
+      await tester.pump();
+      expect(
+        launchedUri?.toString(),
+        equals(TopControlBar.userManualUrl),
+      );
+
+      // Tap Syslog button -> opens SyslogSettingsDialog
+      final syslogFinder = find.byKey(const Key('syslog_settings_button'));
+      await tester.ensureVisible(syslogFinder);
+      await tester.tap(syslogFinder);
+      await tester.pumpAndSettle();
+      expect(find.text('RFC 5424 Syslog Alerting'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
     });
   });
 }

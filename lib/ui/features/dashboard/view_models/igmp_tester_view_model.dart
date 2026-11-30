@@ -9,6 +9,7 @@ import '../../../../domain/models/multicast_config.dart';
 import '../../../../domain/models/multicast_gap_event.dart';
 import '../../../../domain/models/multicast_stats.dart';
 import '../../../../domain/models/network_interface_info.dart';
+import '../../../../domain/models/syslog_alert_config.dart';
 import '../../../../data/services/export/csv_export_service.dart';
 import '../../../../data/services/igmp/igmp_querier_watchdog.dart';
 import '../../../../data/services/igmp/igmp_query_sniffer.dart';
@@ -16,6 +17,7 @@ import '../../../../data/services/multicast/flooding_scanner_service.dart';
 import '../../../../data/services/multicast/multicast_receiver_service.dart';
 import '../../../../data/services/multicast/multicast_sender_service.dart';
 import '../../../../data/services/network/network_interface_service.dart';
+import '../../../../data/services/syslog/syslog_alert_service.dart';
 
 class IgmpTesterViewModel extends ChangeNotifier {
   final NetworkInterfaceService _interfaceService;
@@ -27,10 +29,13 @@ class IgmpTesterViewModel extends ChangeNotifier {
   final CsvExportService _csvService;
   final SharedDeviceDatabase _sharedDatabase;
   final ArpCacheParser _arpParser;
+  final SyslogAlertService _syslogAlertService;
   final LaunchAdapterConfig? launchAdapterConfig;
 
   String? _lastDbQuerierKey;
   DateTime? _lastDbQuerierMarkedAt;
+  QuerierHealth? _lastAlertedQuerierHealth;
+  String? _lastObservedQuerierIp;
 
   StreamSubscription? _senderSub;
   StreamSubscription? _senderStreamSub;
@@ -57,6 +62,7 @@ class IgmpTesterViewModel extends ChangeNotifier {
     CsvExportService? csvService,
     SharedDeviceDatabase? sharedDatabase,
     ArpCacheParser? arpParser,
+    SyslogAlertService? syslogAlertService,
     this.launchAdapterConfig,
   })  : _interfaceService = interfaceService ?? NetworkInterfaceService(),
         _senderService = senderService ?? MulticastSenderService(),
@@ -67,7 +73,8 @@ class IgmpTesterViewModel extends ChangeNotifier {
             floodingScannerService ?? FloodingScannerService(),
         _csvService = csvService ?? CsvExportService(),
         _sharedDatabase = sharedDatabase ?? SharedDeviceDatabase.instance,
-        _arpParser = arpParser ?? ArpCacheParser() {
+        _arpParser = arpParser ?? ArpCacheParser(),
+        _syslogAlertService = syslogAlertService ?? SyslogAlertService() {
     _floodingScannerService.addListener(_onFloodingScannerChanged);
     _scannerListenerAttached = true;
     init();
@@ -125,6 +132,11 @@ class IgmpTesterViewModel extends ChangeNotifier {
 
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
+
+  SyslogAlertConfig _syslogConfig = const SyslogAlertConfig();
+  SyslogAlertConfig get syslogConfig => _syslogConfig;
+  int get syslogAlertsSent => _syslogAlertService.sentCount;
+  String? get syslogLastError => _syslogAlertService.lastError;
 
   String? _dismissedDiagnosticWarning;
   bool _measureFastLeave = false;
@@ -278,6 +290,15 @@ class IgmpTesterViewModel extends ChangeNotifier {
 
     _gapSub = _receiverService.gapStream.listen((gap) {
       _gaps = _receiverService.gaps;
+      _emitSyslogAlert(
+        severity: SyslogSeverity.error,
+        msgId: 'MULTICAST_GAP',
+        message:
+            'Stream ${gap.streamName} (${gap.endpoint}) packet loss gap: '
+            'lost ${gap.missingPackets} pkts (seq ${gap.startSeq}-${gap.endSeq}, '
+            '${gap.gapDurationMs.toStringAsFixed(1)} ms)',
+        timestamp: gap.timestamp,
+      );
       notifyListeners();
     });
 
@@ -294,6 +315,20 @@ class IgmpTesterViewModel extends ChangeNotifier {
     _snifferSub = _snifferService.queryStream.listen((event) {
       _igmpEvents = _snifferService.events;
       _watchdog.recordQuery(event);
+      if (event.isQuery && event.querierIp.isNotEmpty && !_isDemoMode) {
+        if (_lastObservedQuerierIp != null &&
+            _lastObservedQuerierIp != event.querierIp) {
+          _emitSyslogAlert(
+            severity: SyslogSeverity.notice,
+            msgId: 'IGMP_QUERIER_CHANGED',
+            message:
+                'IGMP Querier IP changed from $_lastObservedQuerierIp to '
+                '${event.querierIp} (${event.protocolVersion.label})',
+            timestamp: event.timestamp,
+          );
+        }
+        _lastObservedQuerierIp = event.querierIp;
+      }
       if (event.isQuery && !_isDemoMode) {
         unawaited(_recordQuerierInSharedDb(event));
       }
@@ -309,6 +344,22 @@ class IgmpTesterViewModel extends ChangeNotifier {
 
     _watchdogSub = _watchdog.statusStream.listen((status) {
       _querierStatus = status;
+      if (!_isDemoMode && status.health != _lastAlertedQuerierHealth) {
+        if (status.health == QuerierHealth.warning) {
+          _emitSyslogAlert(
+            severity: SyslogSeverity.warning,
+            msgId: 'IGMP_QUERIER_LATE',
+            message: status.statusMessage,
+          );
+        } else if (status.health == QuerierHealth.critical) {
+          _emitSyslogAlert(
+            severity: SyslogSeverity.critical,
+            msgId: 'IGMP_QUERIER_MISSING',
+            message: status.statusMessage,
+          );
+        }
+        _lastAlertedQuerierHealth = status.health;
+      }
       _syncDiagnosticDismissal();
       notifyListeners();
     });
@@ -351,7 +402,7 @@ class IgmpTesterViewModel extends ChangeNotifier {
         mac,
         seenAt: event.timestamp,
         igmpVersion: versionLabel,
-        sourceApp: 'igmp-tester',
+        sourceApp: 'multicast-scout',
       );
       notifyListeners();
     } catch (_) {
@@ -630,6 +681,69 @@ class IgmpTesterViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setReceiverTrafficMode(ReceiverTrafficMode mode) {
+    if (_receiverConfig.trafficMode == mode) return;
+    _receiverConfig = _receiverConfig.copyWith(trafficMode: mode);
+    _receiverService.setTrafficMode(mode);
+    notifyListeners();
+  }
+
+  /// Configures the Receiver with sACN (ANSI E1.31) Universes 1–20 on UDP 5568
+  /// and switches to Passive Listener (Raw UDP) mode.
+  void applySacnUniverses1To20Preset() {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final streams = List<MulticastReceiverStreamConfig>.generate(20, (i) {
+      final universe = i + 1;
+      return MulticastReceiverStreamConfig(
+        id: 'sacn_u_${ts}_$universe',
+        name: 'sACN Univ $universe',
+        groupAddress: '239.255.0.$universe',
+        port: 5568,
+        enabled: true,
+        joinGroup: true,
+      );
+    });
+    _receiverConfig = _receiverConfig.copyWith(
+      trafficMode: ReceiverTrafficMode.passiveRawUdp,
+      passiveListenPort: 5568,
+      streams: streams,
+    );
+    _receiverService.setTrafficMode(ReceiverTrafficMode.passiveRawUdp);
+    notifyListeners();
+  }
+
+  void updateSyslogConfig(SyslogAlertConfig config) {
+    _syslogConfig = config;
+    notifyListeners();
+  }
+
+  Future<bool> sendTestSyslogAlert([SyslogAlertConfig? overrideConfig]) async {
+    final target = overrideConfig ?? _syslogConfig;
+    final sent = await _syslogAlertService.sendTestAlert(target);
+    notifyListeners();
+    return sent;
+  }
+
+  void _emitSyslogAlert({
+    required SyslogSeverity severity,
+    required String msgId,
+    required String message,
+    DateTime? timestamp,
+  }) {
+    if (!_syslogConfig.enabled || _isDemoMode) return;
+    unawaited(
+      _syslogAlertService
+          .sendAlert(
+            config: _syslogConfig,
+            severity: severity,
+            msgId: msgId,
+            message: message,
+            timestamp: timestamp,
+          )
+          .then((_) => notifyListeners()),
+    );
+  }
+
   void updateReceiverPassivePort(int port) {
     _receiverConfig = _receiverConfig.copyWith(passiveListenPort: port);
     notifyListeners();
@@ -827,6 +941,8 @@ class IgmpTesterViewModel extends ChangeNotifier {
   void clearIgmpLogs() {
     _snifferService.clearEvents();
     _igmpEvents = [];
+    _lastAlertedQuerierHealth = null;
+    _lastObservedQuerierIp = null;
     _watchdog.reset();
     _querierStatus = _watchdog.currentStatus;
     _syncDiagnosticDismissal();
@@ -985,6 +1101,8 @@ class IgmpTesterViewModel extends ChangeNotifier {
     _receiverService.clearUnsubscribedStreams();
     _receiverService.clearLeaveLatencyResults();
     _snifferService.clearEvents();
+    _lastAlertedQuerierHealth = null;
+    _lastObservedQuerierIp = null;
     _watchdog.reset();
     _querierStatus = _watchdog.currentStatus;
     notifyListeners();
@@ -1001,6 +1119,8 @@ class IgmpTesterViewModel extends ChangeNotifier {
     await _receiverService.stop();
     await _snifferService.stop();
     await _floodingScannerService.stopScan();
+    _lastAlertedQuerierHealth = null;
+    _lastObservedQuerierIp = null;
     _watchdog.reset();
     _querierStatus = _watchdog.currentStatus;
     _syncDiagnosticDismissal();
@@ -1028,6 +1148,7 @@ class IgmpTesterViewModel extends ChangeNotifier {
     _snifferService.dispose();
     _floodingScannerService.dispose();
     _watchdog.dispose();
+    _syslogAlertService.dispose();
     super.dispose();
   }
 }

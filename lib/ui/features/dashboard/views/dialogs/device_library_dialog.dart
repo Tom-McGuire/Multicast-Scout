@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_querier_watchdog.dart';
-import 'package:igmp_tester/domain/models/multicast_config.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_querier_watchdog.dart';
+import 'package:multicast_scout/domain/models/multicast_config.dart';
 import 'package:provider/provider.dart';
 import '../../../../theme/app_theme.dart';
 import '../../../../widgets/protocol_preset_icon.dart';

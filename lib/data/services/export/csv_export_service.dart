@@ -66,7 +66,7 @@ class CsvExportService {
 
     final buffer = StringBuffer();
     if (stats != null) {
-      buffer.writeln('# IGMP Multicast Tester Report');
+      buffer.writeln('# Multicast Scout Report');
       buffer.writeln('# Generated at,${DateTime.now().toIso8601String()}');
       buffer.writeln('# Active Streams,${stats.activeStreamsCount}');
       buffer.writeln('# Packets Received,${stats.packetsReceived}');

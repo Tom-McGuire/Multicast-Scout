@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_query_sniffer.dart';
-import 'package:igmp_tester/domain/models/igmp_query_event.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_query_sniffer.dart';
+import 'package:multicast_scout/domain/models/igmp_query_event.dart';
 import 'package:network_suite_shared/network_suite_shared.dart';
 
 void main() {

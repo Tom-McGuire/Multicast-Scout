@@ -3,24 +3,24 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_querier_watchdog.dart';
-import 'package:igmp_tester/data/services/igmp/igmp_query_sniffer.dart';
-import 'package:igmp_tester/data/services/multicast/flooding_scanner_service.dart';
-import 'package:igmp_tester/data/services/network/network_interface_service.dart';
-import 'package:igmp_tester/domain/models/dscp_preset.dart';
-import 'package:igmp_tester/domain/models/igmp_query_event.dart';
-import 'package:igmp_tester/domain/models/multicast_config.dart';
-import 'package:igmp_tester/domain/models/multicast_stats.dart';
-import 'package:igmp_tester/domain/models/network_interface_info.dart';
-import 'package:igmp_tester/main.dart';
-import 'package:igmp_tester/ui/features/dashboard/view_models/igmp_tester_view_model.dart';
-import 'package:igmp_tester/ui/features/dashboard/views/igmp_tester_home_screen.dart';
-import 'package:igmp_tester/ui/features/igmp_monitor/views/igmp_query_log_table.dart';
-import 'package:igmp_tester/ui/features/receiver/views/flooded_streams_sheet.dart';
-import 'package:igmp_tester/ui/features/receiver/views/receiver_panel.dart';
-import 'package:igmp_tester/ui/features/sender/views/sender_panel.dart';
-import 'package:igmp_tester/ui/theme/app_theme.dart';
-import 'package:igmp_tester/ui/widgets/guided_tour_overlay.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_querier_watchdog.dart';
+import 'package:multicast_scout/data/services/igmp/igmp_query_sniffer.dart';
+import 'package:multicast_scout/data/services/multicast/flooding_scanner_service.dart';
+import 'package:multicast_scout/data/services/network/network_interface_service.dart';
+import 'package:multicast_scout/domain/models/dscp_preset.dart';
+import 'package:multicast_scout/domain/models/igmp_query_event.dart';
+import 'package:multicast_scout/domain/models/multicast_config.dart';
+import 'package:multicast_scout/domain/models/multicast_stats.dart';
+import 'package:multicast_scout/domain/models/network_interface_info.dart';
+import 'package:multicast_scout/main.dart';
+import 'package:multicast_scout/ui/features/dashboard/view_models/igmp_tester_view_model.dart';
+import 'package:multicast_scout/ui/features/dashboard/views/igmp_tester_home_screen.dart';
+import 'package:multicast_scout/ui/features/igmp_monitor/views/igmp_query_log_table.dart';
+import 'package:multicast_scout/ui/features/receiver/views/flooded_streams_sheet.dart';
+import 'package:multicast_scout/ui/features/receiver/views/receiver_panel.dart';
+import 'package:multicast_scout/ui/features/sender/views/sender_panel.dart';
+import 'package:multicast_scout/ui/theme/app_theme.dart';
+import 'package:multicast_scout/ui/widgets/guided_tour_overlay.dart';
 
 class _TestIfaceService extends NetworkInterfaceService {
   @override
@@ -84,7 +84,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     // Verify app title and tab labels
-    expect(find.text('IGMP & Multicast Tester'), findsOneWidget);
+    expect(find.text('MULTICAST SCOUT'), findsOneWidget);
     expect(find.text('Transmitter (Tx)'), findsOneWidget);
     expect(find.text('Receiver (Rx)'), findsOneWidget);
     expect(find.text('START TRANSMITTING ALL STREAMS (1)'), findsOneWidget);

@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Tom McGuire" "\0"
-            VALUE "FileDescription", "IGMP & Multicast Network Tester for Desktop" "\0"
+            VALUE "FileDescription", "Multicast Scout — IGMP & Multicast Network Tester for Desktop" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "igmp_tester" "\0"
+            VALUE "InternalName", "multicast_scout" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Tom McGuire. All rights reserved." "\0"
-            VALUE "OriginalFilename", "igmp_tester.exe" "\0"
-            VALUE "ProductName", "IGMP & Multicast Tester" "\0"
+            VALUE "OriginalFilename", "multicast_scout.exe" "\0"
+            VALUE "ProductName", "Multicast Scout" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

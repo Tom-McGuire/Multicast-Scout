@@ -2,8 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/data/services/multicast/dscp_socket_helper.dart';
-import 'package:igmp_tester/domain/models/dscp_preset.dart';
+import 'package:multicast_scout/data/services/multicast/dscp_socket_helper.dart';
+import 'package:multicast_scout/domain/models/dscp_preset.dart';
 
 void main() {
   group('DscpPreset enum properties', () {

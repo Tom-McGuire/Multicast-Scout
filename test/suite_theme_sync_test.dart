@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:igmp_tester/data/services/storage/suite_theme_sync_service.dart';
-import 'package:igmp_tester/ui/theme/app_theme.dart';
+import 'package:multicast_scout/data/services/storage/suite_theme_sync_service.dart';
+import 'package:multicast_scout/ui/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
