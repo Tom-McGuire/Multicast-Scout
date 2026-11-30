@@ -2,7 +2,7 @@ name: multicast_scout
 description: "Multicast Scout — IGMP & Multicast Network Tester for Desktop (Windows, macOS, Linux)."
 publish_to: 'none'
 
-version: 0.6.2-Beta
+version: 0.6.3-Beta
 
 environment:
   sdk: ^3.13.5
