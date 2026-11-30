@@ -370,7 +370,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "12512b782382be36a64f577a7e13ead48d4b0cff"
+      resolved-ref: "5ba0524a8457078bb645e4809d6585a96bb85cdf"
       url: "https://github.com/Tom-McGuire/network-suite-shared.git"
     source: git
     version: "1.0.0"

@@ -780,11 +780,16 @@ void main() {
       expect(vm.receiverConfig.streams.last.name, equals('sACN Univ 20'));
     });
 
-    test('Issue #9: ViewModel dispatches RFC 5424 alerts on querier IP change and Rx packet loss gap, suppressed in demo mode', () async {
+    test('Issue #9: ViewModel writes RFC 5424 alerts to SharedLogDatabase and optional UDP on querier IP change and Rx gap, suppressed in demo mode', () async {
+      final logDb = SharedLogDatabase(customPath: ':memory:');
+      await logDb.init(dbPath: ':memory:');
+      addTearDown(logDb.close);
+
       final sentFrames = <String>[];
       final localSniffer = FakeQuerySnifferService();
       final localRx = MulticastReceiverService();
       final syslogService = SyslogAlertService(
+        sharedLogDatabase: logDb,
         customSender: (_, _, bytes) async {
           sentFrames.add(utf8.decode(bytes));
           return bytes.length;
@@ -802,13 +807,15 @@ void main() {
       localVm.updateSyslogConfig(
         const SyslogAlertConfig(
           enabled: true,
+          writeToSharedDatabase: true,
+          forwardViaUdp: true,
           targetHost: '192.168.1.50',
           targetPort: 514,
           sourceHostname: 'scout-unit',
         ),
       );
 
-      // 1) Querier IP transition emits Notice (<133>)
+      // 1) Querier IP transition emits Notice (<133>) to both SharedLogDatabase and UDP
       localSniffer.parseLineForTesting(
         '1712345678.000\t192.168.10.1\t224.0.0.1\t0x11\t0x64\t0.0.0.0\t3\t2\t125',
       );
@@ -822,8 +829,19 @@ void main() {
         ),
         isTrue,
       );
+      final dbAfterQuerier = await logDb.getRecentEvents(limit: 10);
+      expect(
+        dbAfterQuerier.any(
+          (e) =>
+              e.ingestedBy == 'multicast-scout' &&
+              e.severity == 5 &&
+              e.message.contains('IGMP_QUERIER_CHANGED') &&
+              e.message.contains('192.168.10.2'),
+        ),
+        isTrue,
+      );
 
-      // 2) Packet loss gap emits Error (<131>)
+      // 2) Packet loss gap emits Error (<131>) to both SharedLogDatabase and UDP
       localRx.addStreamForTesting(
         const MulticastReceiverStreamConfig(
           id: 'rx_gap_alert',
@@ -857,12 +875,25 @@ void main() {
         ),
         isTrue,
       );
+      final dbAfterGap = await logDb.getRecentEvents(limit: 10);
+      expect(
+        dbAfterGap.any(
+          (e) =>
+              e.ingestedBy == 'multicast-scout' &&
+              e.severity == 3 &&
+              e.message.contains('MULTICAST_GAP') &&
+              e.message.contains('AlertRx'),
+        ),
+        isTrue,
+      );
 
-      // 3) Demo mode suppresses alerts
+      // 3) Demo mode suppresses alerts for both destinations
       final countBeforeDemo = sentFrames.length;
+      final dbCountBeforeDemo = dbAfterGap.length;
       localVm.startDemoWalkthrough();
       await Future.delayed(const Duration(milliseconds: 30));
       expect(sentFrames.length, equals(countBeforeDemo));
+      expect((await logDb.getRecentEvents(limit: 20)).length, equals(dbCountBeforeDemo));
     });
   });
 }

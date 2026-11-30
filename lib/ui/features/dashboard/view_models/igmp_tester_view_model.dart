@@ -719,7 +719,10 @@ class IgmpTesterViewModel extends ChangeNotifier {
 
   Future<bool> sendTestSyslogAlert([SyslogAlertConfig? overrideConfig]) async {
     final target = overrideConfig ?? _syslogConfig;
-    final sent = await _syslogAlertService.sendTestAlert(target);
+    final sent = await _syslogAlertService.sendTestAlert(
+      target,
+      sourceIp: _selectedInterface?.ip,
+    );
     notifyListeners();
     return sent;
   }
@@ -738,6 +741,7 @@ class IgmpTesterViewModel extends ChangeNotifier {
             severity: severity,
             msgId: msgId,
             message: message,
+            sourceIp: _selectedInterface?.ip,
             timestamp: timestamp,
           )
           .then((_) => notifyListeners()),

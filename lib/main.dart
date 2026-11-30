@@ -15,6 +15,9 @@ Future<void> main(List<String> args) async {
   try {
     await SharedDeviceDatabase.instance.init();
   } catch (_) {}
+  try {
+    await SharedLogDatabase.instance.init();
+  } catch (_) {}
   final initialMode = await SuiteThemeSyncService.getThemeMode();
   AppTheme.applyThemeMode(initialMode);
   final launchAdapterConfig = LaunchAdapterConfig.fromArgs(args);

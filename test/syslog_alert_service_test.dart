@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:multicast_scout/data/services/syslog/syslog_alert_service.dart';
 import 'package:multicast_scout/domain/models/syslog_alert_config.dart';
+import 'package:network_suite_shared/network_suite_shared.dart';
 
 void main() {
   // Exact RFC 5424 regex used by syslog-server's SyslogParser
@@ -13,7 +14,7 @@ void main() {
     dotAll: true,
   );
 
-  group('SyslogAlertService RFC 5424 Tests', () {
+  group('SyslogAlertService RFC 5424 & SharedLogDatabase Tests', () {
     test('formatRfc5424 matches RFC 5424 grammar and computes PRI accurately', () {
       const cfg = SyslogAlertConfig(
         enabled: true,
@@ -77,17 +78,80 @@ void main() {
       );
     });
 
-    test('does not transmit when config is disabled unless forced for test alert', () async {
-      int calls = 0;
+    test('writes alerts directly to SharedLogDatabase without requiring UDP', () async {
+      final logDb = SharedLogDatabase(customPath: ':memory:');
+      await logDb.init(dbPath: ':memory:');
+      addTearDown(logDb.close);
+
+      int udpCalls = 0;
       final service = SyslogAlertService(
+        sharedLogDatabase: logDb,
+        customSender: (_, _, bytes) async {
+          udpCalls++;
+          return bytes.length;
+        },
+      );
+      addTearDown(service.dispose);
+
+      // Default config writes to shared_logs.db with UDP off
+      const cfg = SyslogAlertConfig(
+        enabled: true,
+        sourceHostname: 'scout-local',
+      );
+      expect(cfg.writeToSharedDatabase, isTrue);
+      expect(cfg.forwardViaUdp, isFalse);
+      expect(cfg.destinationSummary, equals('shared_logs.db'));
+
+      final ts = DateTime.utc(2026, 11, 30, 13, 30, 0);
+      final ok = await service.sendAlert(
+        config: cfg,
+        severity: SyslogSeverity.error,
+        msgId: 'MULTICAST_GAP',
+        message: 'Stream Audio1 lost 4 packets',
+        sourceIp: '192.168.10.50',
+        timestamp: ts,
+      );
+
+      expect(ok, isTrue);
+      expect(udpCalls, equals(0));
+      expect(service.sentCount, equals(1));
+      expect(service.lastError, isNull);
+
+      final rows = await logDb.getRecentEvents(limit: 10);
+      expect(rows.length, equals(1));
+      final row = rows.first;
+      expect(row.ingestedBy, equals('multicast-scout'));
+      expect(row.sourceIp, equals('192.168.10.50'));
+      expect(row.hostname, equals('scout-local'));
+      expect(row.appName, equals('multicast-scout'));
+      expect(row.facility, equals(16));
+      expect(row.severity, equals(3));
+      expect(row.message, equals('[MULTICAST_GAP] Stream Audio1 lost 4 packets'));
+      expect(row.rawPayload, isNotNull);
+      expect(rfc5424Pattern.hasMatch(row.rawPayload!), isTrue);
+      expect(row.rawPayload, startsWith('<131>1 '));
+    });
+
+    test('does not transmit when config is disabled unless forced for test alert', () async {
+      final logDb = SharedLogDatabase(customPath: ':memory:');
+      await logDb.init(dbPath: ':memory:');
+      addTearDown(logDb.close);
+
+      int udpCalls = 0;
+      final service = SyslogAlertService(
+        sharedLogDatabase: logDb,
         customSender: (_, _, datagram) async {
-          calls++;
+          udpCalls++;
           return datagram.length;
         },
       );
       addTearDown(service.dispose);
 
-      const disabledCfg = SyslogAlertConfig(enabled: false);
+      const disabledCfg = SyslogAlertConfig(
+        enabled: false,
+        writeToSharedDatabase: true,
+        forwardViaUdp: true,
+      );
       final skipped = await service.sendAlert(
         config: disabledCfg,
         severity: SyslogSeverity.error,
@@ -95,16 +159,17 @@ void main() {
         message: 'Gap event',
       );
       expect(skipped, isFalse);
-      expect(calls, equals(0));
-      expect(service.sentCount, equals(0));
+      expect(udpCalls, equals(0));
+      expect(await logDb.getRecentEvents(), isEmpty);
 
       final testSent = await service.sendTestAlert(disabledCfg);
       expect(testSent, isTrue);
-      expect(calls, equals(1));
+      expect(udpCalls, equals(1));
       expect(service.sentCount, equals(1));
+      expect((await logDb.getRecentEvents()).length, equals(1));
     });
 
-    test('delivers RFC 5424 UDP datagram to loopback socket listener', () async {
+    test('delivers RFC 5424 UDP datagram to loopback socket listener when forwardViaUdp is enabled', () async {
       final server = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);
 
@@ -123,6 +188,8 @@ void main() {
 
       final cfg = SyslogAlertConfig(
         enabled: true,
+        writeToSharedDatabase: false,
+        forwardViaUdp: true,
         targetHost: '127.0.0.1',
         targetPort: server.port,
         sourceHostname: 'scout-node-1',

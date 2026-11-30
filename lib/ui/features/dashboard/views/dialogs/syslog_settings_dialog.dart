@@ -26,6 +26,8 @@ class SyslogSettingsDialog extends StatefulWidget {
 class _SyslogSettingsDialogState extends State<SyslogSettingsDialog> {
   final _formKey = GlobalKey<FormState>();
   late bool _enabled;
+  late bool _writeToSharedDatabase;
+  late bool _forwardViaUdp;
   late TextEditingController _hostCtrl;
   late TextEditingController _portCtrl;
   late TextEditingController _hostnameCtrl;
@@ -38,6 +40,8 @@ class _SyslogSettingsDialogState extends State<SyslogSettingsDialog> {
     super.initState();
     final cfg = context.read<IgmpTesterViewModel>().syslogConfig;
     _enabled = cfg.enabled;
+    _writeToSharedDatabase = cfg.writeToSharedDatabase;
+    _forwardViaUdp = cfg.forwardViaUdp;
     _hostCtrl = TextEditingController(text: cfg.targetHost);
     _portCtrl = TextEditingController(text: cfg.targetPort.toString());
     _hostnameCtrl = TextEditingController(text: cfg.sourceHostname);
@@ -56,6 +60,8 @@ class _SyslogSettingsDialogState extends State<SyslogSettingsDialog> {
     final port = int.tryParse(_portCtrl.text.trim()) ?? 514;
     return vm.syslogConfig.copyWith(
       enabled: _enabled,
+      writeToSharedDatabase: _writeToSharedDatabase,
+      forwardViaUdp: _forwardViaUdp,
       targetHost: _hostCtrl.text.trim().isEmpty
           ? '127.0.0.1'
           : _hostCtrl.text.trim(),
@@ -68,19 +74,26 @@ class _SyslogSettingsDialogState extends State<SyslogSettingsDialog> {
 
   Future<void> _sendTestAlert() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final draft = _buildDraftConfig();
+    if (!draft.hasAnyDestination) {
+      setState(() {
+        _testSuccess = false;
+        _testFeedback = 'Enable at least one destination (Shared DB or Remote UDP).';
+      });
+      return;
+    }
     setState(() {
       _sendingTest = true;
       _testFeedback = null;
     });
     final vm = context.read<IgmpTesterViewModel>();
-    final draft = _buildDraftConfig();
     final ok = await vm.sendTestSyslogAlert(draft);
     if (!mounted) return;
     setState(() {
       _sendingTest = false;
       _testSuccess = ok;
       _testFeedback = ok
-          ? 'Test RFC 5424 alert dispatched to ${draft.targetHost}:${draft.targetPort}'
+          ? 'Test RFC 5424 alert dispatched to ${draft.destinationSummary}'
           : (vm.syslogLastError ?? 'Failed to dispatch test syslog alert');
     });
   }
@@ -110,7 +123,7 @@ class _SyslogSettingsDialogState extends State<SyslogSettingsDialog> {
         ],
       ),
       content: SizedBox(
-        width: 440,
+        width: 460,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
@@ -121,7 +134,7 @@ class _SyslogSettingsDialogState extends State<SyslogSettingsDialog> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    'Enable Real-Time Syslog Forwarding',
+                    'Enable Real-Time Syslog Alerting',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -129,52 +142,95 @@ class _SyslogSettingsDialogState extends State<SyslogSettingsDialog> {
                     ),
                   ),
                   subtitle: Text(
-                    'Streams RFC 5424 UDP alerts to Syslog Server or SIEM receivers',
+                    'Records IGMP querier & packet loss alerts for Syslog Server and SIEMs',
                     style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                   ),
                   value: _enabled,
                   activeThumbColor: AppTheme.accent,
                   onChanged: (val) => setState(() => _enabled = val),
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextFormField(
-                        controller: _hostCtrl,
-                        style: TextStyle(color: AppTheme.textPrimary, fontSize: 13),
-                        decoration: const InputDecoration(
-                          labelText: 'Target IP / Hostname',
-                          hintText: '127.0.0.1',
-                        ),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Required';
-                          return null;
-                        },
-                      ),
+                Divider(height: 12, color: AppTheme.border),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    'Write to Shared Suite Log DB (shared_logs.db)',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 1,
-                      child: TextFormField(
-                        controller: _portCtrl,
-                        style: TextStyle(color: AppTheme.textPrimary, fontSize: 13),
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'UDP Port',
-                          hintText: '514',
-                        ),
-                        validator: (v) {
-                          final p = int.tryParse(v?.trim() ?? '');
-                          if (p == null || p < 1 || p > 65535) return '1-65535';
-                          return null;
-                        },
-                      ),
-                    ),
-                  ],
+                  ),
+                  subtitle: Text(
+                    'Writes directly to Network Suite WAL SQLite DB — no localhost UDP port 514 needed',
+                    style: TextStyle(fontSize: 10.5, color: AppTheme.textSecondary),
+                  ),
+                  value: _writeToSharedDatabase,
+                  activeThumbColor: AppTheme.success,
+                  onChanged: (val) => setState(() => _writeToSharedDatabase = val),
                 ),
-                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    'Also Forward via Remote UDP (RFC 5424)',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Optional UDP stream for external Syslog Server or SIEM appliances',
+                    style: TextStyle(fontSize: 10.5, color: AppTheme.textSecondary),
+                  ),
+                  value: _forwardViaUdp,
+                  activeThumbColor: AppTheme.info,
+                  onChanged: (val) => setState(() => _forwardViaUdp = val),
+                ),
+                if (_forwardViaUdp) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextFormField(
+                          controller: _hostCtrl,
+                          style: TextStyle(color: AppTheme.textPrimary, fontSize: 13),
+                          decoration: const InputDecoration(
+                            labelText: 'Remote Target IP / Hostname',
+                            hintText: '192.168.10.200',
+                          ),
+                          validator: (v) {
+                            if (!_forwardViaUdp) return null;
+                            if (v == null || v.trim().isEmpty) return 'Required';
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 1,
+                        child: TextFormField(
+                          controller: _portCtrl,
+                          style: TextStyle(color: AppTheme.textPrimary, fontSize: 13),
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'UDP Port',
+                            hintText: '514',
+                          ),
+                          validator: (v) {
+                            if (!_forwardViaUdp) return null;
+                            final p = int.tryParse(v?.trim() ?? '');
+                            if (p == null || p < 1 || p > 65535) return '1-65535';
+                            return null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 10),
                 TextFormField(
                   controller: _hostnameCtrl,
                   style: TextStyle(color: AppTheme.textPrimary, fontSize: 13),

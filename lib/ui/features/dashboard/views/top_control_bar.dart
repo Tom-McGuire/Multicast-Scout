@@ -398,7 +398,7 @@ class TopControlBar extends StatelessWidget {
                       const SizedBox(width: 4),
                       Tooltip(
                         message: vm.syslogConfig.enabled
-                            ? 'RFC 5424 Syslog Alerting (${vm.syslogConfig.targetHost}:${vm.syslogConfig.targetPort})'
+                            ? 'RFC 5424 Syslog Alerting (${vm.syslogConfig.destinationSummary})'
                             : 'RFC 5424 Syslog Alerting Settings',
                         child: InkWell(
                           key: const Key('syslog_settings_button'),
