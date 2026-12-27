@@ -2,7 +2,7 @@ name: multicast_scout
 description: "Multicast Scout — IGMP & Multicast Network Tester for Desktop (Windows, macOS, Linux)."
 publish_to: 'none'
 
-version: 0.7.0-Beta
+version: 0.7.1-Beta
 
 environment:
   sdk: ^3.13.5
@@ -14,7 +14,9 @@ dependencies:
   network_suite_shared:
     git:
       url: https://github.com/Tom-McGuire/network-suite-shared.git
-      ref: v1.3.0
+      ref: v1.4.0
+  args: ^2.7.0
+  meta: ^1.16.0
   sqlite3: ^3.7.1
   path: ^1.9.1
 

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
+import 'package:meta/meta.dart' show visibleForTesting;
 import '../../../domain/models/flooded_stream_entry.dart';
 import '../../../domain/models/multicast_packet.dart';
 import '../igmp/igmp_query_sniffer.dart';
@@ -37,7 +37,32 @@ enum FloodingScanMode {
 /// **never calls `joinMulticast()`**. Any non-control multicast traffic arriving
 /// on these sockets indicates unregistered multicast flooding on the network
 /// port (for example when switch IGMP snooping is disabled or misconfigured).
-class FloodingScannerService extends ChangeNotifier {
+class FloodingScannerService {
+  final List<void Function()> _listeners = [];
+  final StreamController<void> _changesController =
+      StreamController<void>.broadcast();
+
+  /// Stream emitting whenever scanner state or discovered entries change.
+  Stream<void> get onChanged => _changesController.stream;
+
+  void addListener(void Function() listener) {
+    if (_disposed) return;
+    _listeners.add(listener);
+  }
+
+  void removeListener(void Function() listener) {
+    _listeners.remove(listener);
+  }
+
+  void _notifyListeners() {
+    if (_disposed) return;
+    if (!_changesController.isClosed) {
+      _changesController.add(null);
+    }
+    for (final listener in List<void Function()>.of(_listeners)) {
+      listener();
+    }
+  }
   /// Default AV and multicast diagnostic UDP ports:
   /// - `5568`: sACN (ANSI E1.31)
   /// - `6454`: Art-Net DMX
@@ -1028,16 +1053,15 @@ class FloodingScannerService extends ChangeNotifier {
     if (!_entriesController.isClosed) {
       _entriesController.add(entries);
     }
-    notifyListeners();
+    _notifyListeners();
   }
 
   void _notifySafe() {
     if (!_disposed) {
-      notifyListeners();
+      _notifyListeners();
     }
   }
 
-  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -1076,7 +1100,8 @@ class FloodingScannerService extends ChangeNotifier {
     }
     _boundSockets.clear();
 
+    _listeners.clear();
+    _changesController.close();
     _entriesController.close();
-    super.dispose();
   }
 }

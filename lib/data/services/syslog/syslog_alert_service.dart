@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 
 import '../../../domain/models/syslog_alert_config.dart';
 

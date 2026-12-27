@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../../../domain/models/dscp_preset.dart';
 import '../../../domain/models/multicast_config.dart';
@@ -1590,6 +1590,12 @@ class MulticastReceiverService {
       receivedTosByte: receivedTosByte,
       timestamp: timestamp,
     );
+  }
+
+  /// Forces an immediate recalculation and emission of per-stream and aggregate
+  /// telemetry snapshots (useful before stopping a headless capture window).
+  void flushStats() {
+    _recalculateStats();
   }
 
   @visibleForTesting

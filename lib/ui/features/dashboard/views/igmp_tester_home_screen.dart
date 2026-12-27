@@ -13,7 +13,9 @@ import 'status_bottom_bar.dart';
 import 'top_control_bar.dart';
 
 class IgmpTesterHomeScreen extends StatefulWidget {
-  const IgmpTesterHomeScreen({super.key});
+  final Future<void> Function()? onBeforeAppExit;
+
+  const IgmpTesterHomeScreen({super.key, this.onBeforeAppExit});
 
   @override
   State<IgmpTesterHomeScreen> createState() => _IgmpTesterHomeScreenState();
@@ -92,6 +94,7 @@ class _IgmpTesterHomeScreenState extends State<IgmpTesterHomeScreen>
   Future<AppExitResponse> didRequestAppExit() async {
     final vm = Provider.of<IgmpTesterViewModel>(context, listen: false);
     await vm.stopAll();
+    await widget.onBeforeAppExit?.call();
     return AppExitResponse.exit;
   }
 
