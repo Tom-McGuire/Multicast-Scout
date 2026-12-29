@@ -19,7 +19,7 @@ import '../domain/models/network_interface_info.dart';
 
 /// Pure-Dart CLI runner for `multicast_scout_cli` (zero Flutter imports).
 class MulticastScoutCliRunner extends SuiteCliRunner {
-  static const String cliVersion = '0.7.1-Beta';
+  static const String cliVersion = '0.7.2-Beta';
 
   MulticastScoutCliRunner({
     NetworkInterfaceService? interfaceService,

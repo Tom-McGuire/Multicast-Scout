@@ -76,10 +76,13 @@ jobs:
         run: |
           flutter build windows --release
           dart build cli -t bin/multicast_scout_cli.dart -o build/cli_bundle
-          Copy-Item build\cli_bundle\bundle\bin\multicast_scout_cli.exe build\windows\x64\runner\Release\multicast_scout_cli.exe
+          New-Item -ItemType Directory -Force -Path build\windows\x64\runner\Release\bin, build\windows\x64\runner\Release\lib | Out-Null
+          Copy-Item build\cli_bundle\bundle\bin\multicast_scout_cli.exe build\windows\x64\runner\Release\bin\multicast_scout_cli.exe -Force
           if (Test-Path build\cli_bundle\bundle\lib) {
-            Copy-Item build\cli_bundle\bundle\lib\* build\windows\x64\runner\Release\ -Force
+            Copy-Item build\cli_bundle\bundle\lib\* build\windows\x64\runner\Release\lib\ -Force
           }
+          & build\windows\x64\runner\Release\bin\multicast_scout_cli.exe --json version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "${{ github.event.repository.name }}_windows_x64.zip"
 
       # Step 5b: Build & Package Linux (x64 Tarball)
@@ -88,10 +91,11 @@ jobs:
         run: |
           flutter build linux --release
           dart build cli -t bin/multicast_scout_cli.dart -o build/cli_bundle
-          cp build/cli_bundle/bundle/bin/multicast_scout_cli build/linux/x64/release/bundle/multicast_scout_cli
-          if [ -d build/cli_bundle/bundle/lib ]; then
-            cp -a build/cli_bundle/bundle/lib/. build/linux/x64/release/bundle/lib/
-          fi
+          mkdir -p build/linux/x64/release/bundle/bin build/linux/x64/release/bundle/lib
+          cp build/cli_bundle/bundle/bin/multicast_scout_cli build/linux/x64/release/bundle/bin/multicast_scout_cli
+          cp -n build/cli_bundle/bundle/lib/* build/linux/x64/release/bundle/lib/ || true
+          ln -sf bin/multicast_scout_cli build/linux/x64/release/bundle/multicast_scout_cli
+          ./build/linux/x64/release/bundle/multicast_scout_cli --json version
           cp assets/icons/app_icon.png build/linux/x64/release/bundle/multicast_scout.png
           cat <<'EOF' > build/linux/x64/release/bundle/io.github.tommcguire.multicast_scout.desktop
           [Desktop Entry]
@@ -113,9 +117,13 @@ jobs:
         run: |
           flutter build macos --release
           dart build cli -t bin/multicast_scout_cli.dart -o build/cli_bundle
-          cp build/cli_bundle/bundle/bin/multicast_scout_cli build/macos/Build/Products/Release/multicast_scout_cli
+          mkdir -p build/macos/Build/Products/Release/cli/bin build/macos/Build/Products/Release/cli/lib
+          cp build/cli_bundle/bundle/bin/multicast_scout_cli build/macos/Build/Products/Release/cli/bin/multicast_scout_cli
+          cp build/cli_bundle/bundle/lib/* build/macos/Build/Products/Release/cli/lib/
+          ln -sf cli/bin/multicast_scout_cli build/macos/Build/Products/Release/multicast_scout_cli
+          ./build/macos/Build/Products/Release/multicast_scout_cli --json version
           cd build/macos/Build/Products/Release
-          zip -r "$GITHUB_WORKSPACE/${{ github.event.repository.name }}_macos.zip" *.app multicast_scout_cli
+          zip -r --symlinks "$GITHUB_WORKSPACE/${{ github.event.repository.name }}_macos.zip" *.app cli multicast_scout_cli
 
       # Step 6: Stash the archive as a temporary workflow artifact
       - name: Stash build asset

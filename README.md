@@ -1,125 +1,103 @@
 # Multicast Scout
 
-A cross-platform Flutter desktop application (**Windows, macOS, and Linux**) designed for testing multicast networks, verifying IGMP (Internet Group Management Protocol) behavior, passively monitoring live multicast streams, and performing multi-stream network saturation testing across physical switches and routers.
+**Why does sACN lighting, Dante/AES67 audio, or IPTV multicast work for four minutes and then suddenly die—or flood every switch port on your VLAN?** Almost always it comes down to a silent IGMP querier expiring at the **260-second RFC 2236 timeout**, misconfigured IGMP snooping tables, or unsubscribed multicast flooding. **Multicast Scout** lets you **test IGMP querier timeouts**, **verify switch IGMP snooping**, and **check sACN multicast streams on Windows, macOS, and Linux** as a standalone desktop app and headless CLI—with zero Docker containers or Linux VMs required.
 
-Unlike many existing multicast test tools that require complex command lines, Docker containers, or Linux VMs, **Multicast Scout** runs as a standalone desktop executable on Windows, macOS, and Linux with zero external runtime dependencies for standard multicast streaming.
+> 📖 **Documentation**: See [**USER_MANUAL.pdf**](USER_MANUAL.pdf) for the complete offline, printable user manual.
 
-> 📖 **Documentation**: See [USER_MANUAL.pdf](USER_MANUAL.pdf) for the complete offline, printable user manual.
-
----
-
-## Key Features
-
-- **Multi-Stream Multicast Transmitter (Tx) & Saturation Engine**:
-  - Transmit multiple concurrent UDP multicast streams across different class D multicast groups (`224.0.0.0` – `239.255.255.255`).
-  - **Batch Stream Generator**: Instantly generate $N$ streams (e.g. 10, 20, 50, or 100 streams from `239.255.0.1` to `239.255.0.20` at 100 pps each $\rightarrow$ 2,000 pps aggregate).
-  - Configurable rates (1 to 2,000+ packets/sec per stream), packet payload sizes (64 to 1,472 bytes MTU), and TTL (Hops).
-  - High-precision 50-byte framing header with magic signature (`"IGMPTEST"`), stream/session UUID, 64-bit sequence numbers, and microsecond send timestamps.
-  - Per-stream controls (start, pause, edit, delete) plus global "Start All / Stop All".
-  - Aggregate outbound telemetry: Combined PPS, Total Bandwidth (Mbps), and Data Volume (MB/GB).
-
-- **Multi-Group Multicast Receiver & IGMP Join (Rx)**:
-  - Subscribes to multiple multicast groups simultaneously across single or distinct UDP ports.
-  - Issues genuine **IGMP Membership Reports** (Join) through the host OS kernel stack (`RawDatagramSocket.joinMulticast`) for every configured group to test switch IGMP snooping table capacity.
-  - **Batch Group Join**: 1-click subscription to ranges of multicast addresses.
-  - Automatic **IGMP Leave Group** dispatch on stop or application close to maintain clean switch tables.
-  - Per-stream and aggregate telemetry: Packets Received vs. Expected, Packet Loss %, Out-of-Order / Duplicate counters, and RFC 3550 Jitter (ms).
-  - Live aggregate inbound throughput sparkline chart (Mbps).
-
-- **Stream-Aware Gap & Packet Loss Analysis**:
-  - Automatically identifies missing sequence numbers and logs each drop event with:
-    - Target Stream and Group Address (e.g. `Stream 3 (239.255.0.3:5004)`).
-    - Missing sequence range (e.g. `#104 – #128`).
-    - Exact number of lost packets.
-    - Duration of silence (ms) between the last good packet and the resumed packet.
-    - Timestamps of the boundary packets.
-  - **Isolate Network Issues**: Compare whether drop events occurred across all streams at once (link flap or port buffer exhaustion) or only on specific groups (IGMP snooping table overflow or multicast hash collisions).
-  - Real-time search/filter by stream name, multicast group, sequence number, or session ID.
-  - **Export to CSV**: Generates RFC-compliant CSV reports with session summary metrics and tabular gap records.
-
-- **IGMP Query Monitor & Querier Watchdog**:
-  - Integrates with the local `tshark` / `dumpcap` engine (if installed) to sniff raw IGMP (`ip.proto == 2`) packets:
-    - IGMPv1, v2, and v3 General Queries (`224.0.0.1`).
-    - Group-Specific Queries.
-    - Membership Reports & Leaves.
-    - Querier IP addresses and Max Response Time windows.
-  - **Querier Cadence Watchdog**:
-    - Tracks seconds since the last query was observed on the network.
-    - Displays Active (<125s), Warning (125s–260s), and Critical (>260s) indicators to alert users if the querier has gone silent and switch pruning is imminent.
-
-- **Familiar Dark Theme UI**:
-  - Matches the VS Code dark theme and UI design language of network tooling companion apps (`net-services`, `packet-inspector`, `syslog-server`, and `tshark-interface`).
-  - Compact density, responsive layout, and desktop shortcuts.
+![Multicast Scout live multi-stream receiver, DSCP QoS verification, gap counter, and IGMPv3 Querier Watchdog](docs/images/multicast-scout-monitor.png)
 
 ---
 
-## ⚠️ Note on Windows / macOS Security Prompts
+## Live Watchdog & Gap Detection Preview
 
-These tools are free and independent projects and are not yet code-signed with expensive commercial certificates:
+![5-second demo of Multicast Scout live Rx telemetry, sequence gap detection, and IGMPv3 Querier Watchdog](docs/images/multicast-scout-watchdog.gif)
 
+---
+
+## Download & Network Suite Launcher
+
+The easiest way to install and keep **Multicast Scout** updated alongside the rest of the Network Suite (**Service Scout**, **Packet Scout**, **Syslog Scout**, and **TShark Interface**) is through [**Scout Launcher**](https://github.com/Tom-McGuire/Net-App-Launcher):
+
+- 🚀 **Recommended — All-in-One Suite**: Download [**Scout Launcher Releases**](https://github.com/Tom-McGuire/Net-App-Launcher/releases)
+- 📦 **Standalone App + CLI**: Download [**Multicast Scout Releases**](https://github.com/Tom-McGuire/Multicast-Scout/releases) (`Windows x64`, `Linux x64`, `macOS Universal`)
+
+### ⚠️ Note on Windows / macOS Security Prompts
+These tools are free, open-source projects and are not yet code-signed with commercial certificates:
 - **Windows**: If SmartScreen appears, click **"More info"** → **"Run anyway"**.
-- **macOS**: Right-click the `.app` file, select **Open**, and confirm the prompt (or run `xattr -c <AppName>.app` in Terminal).
+- **macOS**: Right-click the `.app` file, select **Open**, and confirm the prompt (or run `xattr -c multicast_scout.app` in Terminal).
 
 ---
 
-## Getting Started
+## Dependencies & Zero-Dep Streaming
+
+| Feature | External Dependencies |
+| :--- | :--- |
+| **Multi-Stream Tx / Rx, IGMP Join/Leave, Passive Raw UDP (`sACN` / `AES67`), Gap Analysis, DSCP QoS, Fast-Leave Probe, Syslog Alerting** | **None** — runs purely on native OS sockets out of the box. |
+| **Raw IGMP Query Monitor (`ip.proto == 2`) & L2 Promiscuous Flooding Scan** | *(Optional)* **Wireshark / `tshark` / `dumpcap`** — uses **Npcap** on Windows and **`libpcap`** (`dumpcap` capabilities) on Linux/macOS. |
+
+---
+
+## Key Capabilities
+
+### 1. How to Test IGMP Querier Timeout & Watchdog Cadence
+- Sniffs live IGMPv1, IGMPv2, and IGMPv3 General Queries (`224.0.0.1`), Group-Specific Queries, Membership Reports, and Leaves when `tshark` is installed.
+- Tracks real-time querier health: **Active** (`≤ 125s`), **Warning** (`125s–260s`), and **Critical** (`> 260s` — switch multicast pruning imminent).
+- Streams real-time **RFC 5424 syslog alerts** directly into the shared Network Suite SQLite database (`shared_logs.db` for **Syslog Scout**) and/or over UDP to external SIEM collectors.
+
+### 2. Verify Switch IGMP Snooping & Fast-Leave Pruning
+- **No-Join Mode & Unjoined Flooding Scanner**: Bind UDP ports without sending IGMP Membership Reports (or run L2 promiscuous capture via `tshark`) to prove whether switches are flooding unsubscribed traffic onto your port.
+- **IGMP Fast-Leave Probe**: Measures exact post-leave switch prune latency (`≤ 50 ms` Fast-Leave Active, `51–500 ms` Delayed Prune, `> 500 ms` Query Timeout).
+- **ASM (`*, G`) & IGMPv3 SSM (`S, G`)** joins with automatic IGMPv2 querier compatibility warnings.
+
+### 3. Check sACN Multicast Streams (Windows, macOS & Linux)
+- **Passive Listener (Raw UDP) Mode**: Subscribe to live production sACN (ANSI E1.31), Art-Net, AES67, or Dante flows without requiring synthetic `"IGMPTEST"` headers—measuring real-time PPS, Mbps, and source IPs with zero false gap alarms.
+- **One-Click `sACN Univ 1–20` Preset**: Instantly subscribes to `239.255.0.1`–`239.255.0.20` on UDP `5568` and demultiplexes E1.31 universes into per-universe rows.
+
+### 4. Multi-Stream Saturation, DSCP QoS & Stream-Aware Gap Analysis
+- **Batch Stream Generator**: Transmit 10, 20, 50, or 100+ concurrent `"IGMPTEST"` framed UDP streams with configurable PPS, MTU payload size, TTL, and **DSCP QoS tags** (`BE`, `AF11`, `AF41`, `EF`, `CS6`).
+- **Exact Gap Detection**: Logs every dropped sequence range (e.g. `#104 – #128`), exact lost count, silence duration (ms), and RFC 3550 jitter, with 1-click CSV and JSON exports.
+
+### 5. Headless CLI Worker (`multicast_scout_cli`) & Suite Control
+Every release ships with the pure-Dart `multicast_scout_cli` worker for automated switch testing and CI pipelines:
+```bash
+# Receive and verify IGMPTEST continuity, DSCP, and leave latency as JSON
+./multicast_scout_cli --json rx --group 239.255.0.1 --port 5004 --duration 10 --measure-leave
+
+# Transmit DSCP EF (46) test traffic
+./multicast_scout_cli --json tx --group 239.255.0.1 --port 5004 --pps 100 --dscp 46 --duration 10
+
+# Scan for unjoined / flooded multicast traffic on sACN & Art-Net ports
+./multicast_scout_cli --json scan-flooding --duration 5 --ports 5568,6454,5004
+```
+
+---
+
+## Building from Source
 
 ### Prerequisites
-- [Flutter SDK](https://flutter.dev) (v3.13+ or higher)
-- C++ Desktop Build Tools (Visual Studio on Windows, Xcode on macOS, build-essential on Linux)
-- *(Optional)* [Wireshark / TShark](https://www.wireshark.org) with Npcap / libpcap (required only for raw IGMP Query capture; standard multicast streaming and gap analysis require no extra software).
+- [Flutter SDK](https://flutter.dev) (`3.13+`)
+- Native desktop toolchain (Visual Studio C++ on Windows, Xcode on macOS, `clang`/`cmake`/`ninja-build`/`libgtk-3-dev`/`libsqlite3-dev` on Linux)
 
-### Installation & Run
+### Run & Build
+```bash
+git clone https://github.com/Tom-McGuire/Multicast-Scout.git
+cd Multicast-Scout
+flutter pub get
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/Tom-McGuire/Multicast-Scout.git
-   cd Multicast-Scout
-   ```
+# Run desktop GUI
+flutter run -d linux   # or windows / macos
 
-2. Fetch dependencies:
-   ```bash
-   flutter pub get
-   ```
-
-3. Run on your desktop platform:
-   ```bash
-   # Windows
-   flutter run -d windows
-
-   # macOS
-   flutter run -d macos
-
-   # Linux
-   flutter run -d linux
-   ```
-
-4. Build standalone Release executable:
-   ```bash
-   flutter build windows
-   # Output: build/windows/x64/runner/Release/multicast_scout.exe
-   ```
+# Build standalone GUI + CLI worker
+flutter build linux --release
+dart build cli -t bin/multicast_scout_cli.dart -o build/cli_bundle
+```
 
 ---
 
-## Testing Scenarios
+## Common Testing Scenarios
 
-### 1. Multi-Stream Network Saturation Testing
-1. On the **Transmitter (Tx)** tab, click **Batch Generator**.
-2. Set stream count to `20`, starting IP to `239.255.0.1`, rate to `100 pps`, and packet size to `1400 bytes`.
-3. Click **Generate Streams**.
-4. Click **START TRANSMITTING ALL STREAMS (20)**.
-5. You are now streaming 2,000 packets/sec (~22.4 Mbps aggregate multicast) across 20 distinct multicast groups.
-6. On the **Receiver (Rx)** machine, click **Batch Join** and subscribe to the same 20 groups.
-7. Click **JOIN ALL MULTICAST GROUPS (20) & START RECEIVING**.
-8. Inspect individual stream loss rates in the table and overall continuity in the **Gap Analysis** tab.
-
-### 2. Single-Machine Loopback Test
-1. Select your active network adapter from the top bar dropdown.
-2. Keep **Multicast Loopback** toggled ON in both Tx and Rx tabs.
-3. On the **Receiver (Rx)** tab, click **JOIN ALL MULTICAST GROUPS & START RECEIVING**.
-4. On the **Transmitter (Tx)** tab, click **START TRANSMITTING ALL STREAMS**.
-5. Verify 0% packet loss and steady aggregate throughput.
+1. **Multi-Stream Switch Saturation**: On **Transmitter (Tx)**, click **Batch Generator** (`20` streams starting at `239.255.0.1`, `100 pps`, `1400 bytes` ≈ `22.4 Mbps`). On a second machine running **Receiver (Rx)**, click **Batch Join** for the same 20 groups, start both, and inspect per-group loss and **Gap Analysis**.
+2. **Single-Machine Loopback Check**: Select your interface, keep **Loopback** enabled on both Tx and Rx, start Rx then Tx, and confirm `0.00%` loss and steady bitrate.
 
 ---
 
