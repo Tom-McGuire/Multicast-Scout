@@ -1,8 +1,44 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:multicast_scout/data/services/igmp/igmp_query_sniffer.dart';
 import 'package:multicast_scout/domain/models/igmp_query_event.dart';
 import 'package:network_suite_shared/network_suite_shared.dart';
+
+class _FakeProcess implements Process {
+  final stdoutController = StreamController<List<int>>();
+  final stderrController = StreamController<List<int>>();
+  final exitCodeCompleter = Completer<int>();
+  bool killed = false;
+
+  @override
+  Future<int> get exitCode => exitCodeCompleter.future;
+
+  @override
+  Stream<List<int>> get stdout => stdoutController.stream;
+
+  @override
+  Stream<List<int>> get stderr => stderrController.stream;
+
+  @override
+  IOSink get stdin => throw UnimplementedError();
+
+  @override
+  int get pid => 12345;
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    killed = true;
+    return true;
+  }
+
+  Future<void> closeStreams() async {
+    await stdoutController.close();
+    await stderrController.close();
+  }
+}
 
 void main() {
   group('IgmpQuerySnifferService Tests', () {
@@ -382,6 +418,56 @@ void main() {
       expect(locatedSniffer.events.length, equals(1));
       expect(locatedSniffer.events.first.querierMac, equals('AA:BB:CC:DD:EE:FF'));
       expect(locatedSniffer.events.first.toMap()['querierMac'], equals('AA:BB:CC:DD:EE:FF'));
+    });
+
+    test('dispose/stop does not throw when tshark process exits asynchronously after dispose', () async {
+      final fakeProcess = _FakeProcess();
+      final locator = CaptureBinaryLocator(
+        fileExists: (path) => path == '/fake/bin/tshark',
+        isWindows: false,
+        isLinux: true,
+        isMacOS: false,
+      );
+      final testSniffer = IgmpQuerySnifferService(
+        customTSharkPath: '/fake/bin/tshark',
+        binaryLocator: locator,
+        processStarter: (_, _) async => fakeProcess,
+      );
+
+      final statuses = <bool>[];
+      final statusSub = testSniffer.statusStream.listen(statuses.add);
+
+      final started = await testSniffer.start(iface: null);
+      expect(started, isTrue);
+      expect(testSniffer.isRunning, isTrue);
+
+      // Emit a valid IGMP query line before shutdown.
+      fakeProcess.stdoutController.add(
+        utf8.encode('1712345678.000\t192.168.10.1\t224.0.0.1\t0x11\t0x64\t0.0.0.0\t2\n'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(testSniffer.events.length, equals(1));
+
+      // Dispose before the child process exitCode future completes.
+      testSniffer.dispose();
+      expect(fakeProcess.killed, isTrue);
+      expect(testSniffer.isRunning, isFalse);
+
+      // Complete exitCode after controllers are already closed; must not throw Bad state.
+      fakeProcess.exitCodeCompleter.complete(0);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // Also ensure parsing after dispose does not throw on closed query controller.
+      expect(
+        () => testSniffer.parseLineForTesting(
+          '1712345679.000\t192.168.10.1\t224.0.0.1\t0x11\t0x64\t0.0.0.0\t2',
+        ),
+        returnsNormally,
+      );
+
+      await statusSub.cancel();
+      await fakeProcess.closeStreams();
+      expect(statuses, contains(true));
     });
   });
 }

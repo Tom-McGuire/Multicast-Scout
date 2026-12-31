@@ -7,16 +7,27 @@ import 'package:network_suite_shared/network_suite_shared_core.dart';
 import '../../../domain/models/igmp_query_event.dart';
 import '../../../domain/models/network_interface_info.dart';
 
+typedef ProcessStarter = Future<Process> Function(
+  String executable,
+  List<String> arguments,
+);
+
 class IgmpQuerySnifferService {
   IgmpQuerySnifferService({
     this.customTSharkPath,
     CaptureBinaryLocator? binaryLocator,
-  }) : _binaryLocator = binaryLocator ?? CaptureBinaryLocator();
+    ProcessStarter? processStarter,
+  }) : _binaryLocator = binaryLocator ?? CaptureBinaryLocator(),
+       _processStarter = processStarter ?? Process.start;
 
   final String? customTSharkPath;
   final CaptureBinaryLocator _binaryLocator;
+  final ProcessStarter _processStarter;
   Process? _process;
+  StreamSubscription<String>? _stdoutSub;
+  StreamSubscription<String>? _stderrSub;
   bool _isRunning = false;
+  bool _disposed = false;
   String? _lastError;
   String? get lastError => _lastError;
 
@@ -55,12 +66,27 @@ class IgmpQuerySnifferService {
     );
   }
 
+  void _emitStatus(bool running) {
+    if (!_statusController.isClosed) {
+      _statusController.add(running);
+    }
+  }
+
+  void _emitQueryEvent(IgmpQueryEvent event) {
+    if (!_queryEventsController.isClosed) {
+      _queryEventsController.add(event);
+    }
+  }
+
   Future<bool> start({
     required NetworkInterfaceInfo? iface,
   }) async {
+    if (_disposed) return false;
     if (_isRunning) await stop();
+    if (_disposed) return false;
 
     final tsharkPath = await findTSharkPath();
+    if (_disposed) return false;
     if (tsharkPath == null) {
       _lastError = 'tshark executable not found. Please install Wireshark.';
       return false;
@@ -94,18 +120,26 @@ class IgmpQuerySnifferService {
     }
 
     try {
-      _process = await Process.start(tsharkPath, args);
+      final process = await _processStarter(tsharkPath, args);
+      if (_disposed) {
+        try {
+          process.kill();
+        } catch (_) {}
+        return false;
+      }
+
+      _process = process;
       _isRunning = true;
       _lastError = null;
-      _statusController.add(true);
+      _emitStatus(true);
 
-      _process?.stdout
+      _stdoutSub = process.stdout
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .listen(_parseLine, onError: (_) {});
 
       // Drain stderr to prevent child process stalling on full buffer
-      _process?.stderr
+      _stderrSub = process.stderr
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .listen((errLine) {
@@ -115,16 +149,20 @@ class IgmpQuerySnifferService {
             }
           }, onError: (_) {});
 
-      _process?.exitCode.then((code) {
-        _isRunning = false;
-        _statusController.add(false);
-      });
+      unawaited(
+        process.exitCode.then((code) {
+          if (!identical(_process, process)) return;
+          _process = null;
+          _isRunning = false;
+          _emitStatus(false);
+        }).catchError((_) {}),
+      );
 
       return true;
     } catch (e) {
       _lastError = e.toString();
       _isRunning = false;
-      _statusController.add(false);
+      _emitStatus(false);
       return false;
     }
   }
@@ -274,16 +312,34 @@ class IgmpQuerySnifferService {
     if (_events.length > 1000) {
       _events.removeLast();
     }
-    _queryEventsController.add(event);
+    _emitQueryEvent(event);
   }
 
   Future<void> stop() async {
     _isRunning = false;
-    try {
-      _process?.kill();
-    } catch (_) {}
+    final process = _process;
     _process = null;
-    _statusController.add(false);
+    final stdoutSub = _stdoutSub;
+    _stdoutSub = null;
+    final stderrSub = _stderrSub;
+    _stderrSub = null;
+
+    try {
+      process?.kill();
+    } catch (_) {}
+
+    final cancelFutures = <Future<void>>[];
+    if (stdoutSub != null) {
+      cancelFutures.add(stdoutSub.cancel().catchError((_) {}));
+    }
+    if (stderrSub != null) {
+      cancelFutures.add(stderrSub.cancel().catchError((_) {}));
+    }
+    if (cancelFutures.isNotEmpty) {
+      await Future.wait(cancelFutures);
+    }
+
+    _emitStatus(false);
   }
 
   void clearEvents() {
@@ -319,8 +375,14 @@ class IgmpQuerySnifferService {
   }
 
   void dispose() {
-    stop();
-    _queryEventsController.close();
-    _statusController.close();
+    if (_disposed) return;
+    _disposed = true;
+    unawaited(stop());
+    if (!_queryEventsController.isClosed) {
+      _queryEventsController.close();
+    }
+    if (!_statusController.isClosed) {
+      _statusController.close();
+    }
   }
 }
